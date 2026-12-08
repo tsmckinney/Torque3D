@@ -645,6 +645,39 @@ bool GFXGLShader::_init()
    // Link it!
    glLinkProgram(mProgram);
 
+   GLint linkStatus;
+   glGetProgramiv(mProgram, GL_LINK_STATUS, &linkStatus);
+
+   // Dump the info log to the console
+   U32 logLength = 0;
+   glGetProgramiv(mProgram, GL_INFO_LOG_LENGTH, (GLint*)&logLength);
+   if (logLength)
+   {
+      FrameAllocatorMarker fam;
+      char* log = (char*)fam.alloc(logLength);
+      glGetProgramInfoLog(mProgram, logLength, NULL, log);
+
+      if (linkStatus == GL_FALSE)
+      {
+         if (smLogErrors)
+         {
+            Con::errorf("GFXGLShader::init - Error linking shader!");
+            Con::errorf("Program %s / %s: %s",
+               mVertexFile.getFullPath().c_str(), mPixelFile.getFullPath().c_str(), log);
+         }
+      }
+      else if (smLogWarnings)
+      {
+         Con::warnf("Program %s / %s: %s",
+            mVertexFile.getFullPath().c_str(), mPixelFile.getFullPath().c_str(), log);
+      }
+   }
+
+
+   // If we failed to link, bail.
+   if (linkStatus == GL_FALSE)
+      return false;
+
    GLint activeAttribs = 0;
    glGetProgramiv(mProgram, GL_ACTIVE_ATTRIBUTES, &activeAttribs);
 
@@ -697,11 +730,10 @@ bool GFXGLShader::_init()
    // Link it again!
    glLinkProgram(mProgram);
 
-   GLint linkStatus;
    glGetProgramiv(mProgram, GL_LINK_STATUS, &linkStatus);
 
    // Dump the info log to the console
-   U32 logLength = 0;
+   logLength = 0;
    glGetProgramiv(mProgram, GL_INFO_LOG_LENGTH, (GLint*)&logLength);
    if (logLength)
    {

@@ -172,6 +172,31 @@ bool GFXVulkanDevice::beginSceneInternal()
    mWriteToWhichFrame = (mFrameTime->getElapsedMs()) % surfaceCaps.surfaceCapabilities.minImageCount;
    vkWaitForFences(mVKDevice, 1, &mFramesInFlightF[mWriteToWhichFrame], VK_TRUE, UINT64_MAX);
    vkResetFences(mVKDevice, 1, &mFramesInFlightF[mWriteToWhichFrame]);
+
+   VkResult swapAcquisitionResult = vkAcquireNextImageKHR(GFXVK->getVKLogicalDevice(),
+      static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->mSwapchain.mSwapchain,
+      UINT64_MAX, mImagesAvailableS[mWriteToWhichFrame],
+      VK_NULL_HANDLE, &mWriteToWhichFrame);
+
+   if (swapAcquisitionResult < VK_SUCCESS)
+   {
+      if (swapAcquisitionResult == VK_ERROR_OUT_OF_DATE_KHR || swapAcquisitionResult == VK_SUBOPTIMAL_KHR)
+      {
+         Con::printf("Swapachain out of date or suboptimal! Resetting...");
+         vkDeviceWaitIdle(GFXVK->getVKLogicalDevice());
+         static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->resetSwapchain();
+      }
+      else
+      {
+         AssertFatal(false, "GFXVulkanWindowTarget::beginSceneInternal() - Failed to acquire next swapchain image!");
+      }
+   }
+
+   AssertFatal(vkResetCommandBuffer(GFXVK->getVKActiveCommandBuffer(), 0) == VK_SUCCESS, "GFXVulkanWindowTarget::beginSceneInternal() - Could not reset the active command buffer!");
+   VkCommandBufferBeginInfo cbBeginInfo{};
+   cbBeginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+   cbBeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+   AssertFatal(vkBeginCommandBuffer(GFXVK->getVKActiveCommandBuffer(), &cbBeginInfo) == VK_SUCCESS, "GFXVulkanWindowTarget::beginSceneInternal() - Could not start working with the active command buffer!");
    mCanCurrentlyRender = true;
    return true;
 }
@@ -179,6 +204,39 @@ bool GFXVulkanDevice::beginSceneInternal()
 void GFXVulkanDevice::endSceneInternal()
 {
    mCanCurrentlyRender = false;
+   vkEndCommandBuffer(GFXVK->getVKActiveCommandBuffer());
+
+   VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo{};
+   surfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
+   surfaceInfo.surface = GFXVK->getVKSurface();
+   VkSurfaceCapabilities2KHR surfaceCaps{};
+   surfaceCaps.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR;
+   AssertFatal(vkGetPhysicalDeviceSurfaceCapabilities2KHR(GFXVK->getVKPhysicalDevice(), &surfaceInfo, &surfaceCaps) == VK_SUCCESS,
+      "GFXVulkanWindowTarget::beginSceneInternal() - Failed to check your graphics card's minimum image count! Please make sure it supports the VK_KHR_surface extension for your operating system.");
+   mWriteToWhichFrame = (mWriteToWhichFrame + 1) % surfaceCaps.surfaceCapabilities.minImageCount;
+
+   VkPresentInfoKHR presentInfo;
+   presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+   presentInfo.waitSemaphoreCount = 1;
+   presentInfo.pWaitSemaphores = &mRendersFinishedS[mWriteToWhichFrame];
+   presentInfo.swapchainCount = 1;
+   presentInfo.pSwapchains = &static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->mSwapchain.mSwapchain;
+   presentInfo.pImageIndices = &mWriteToWhichFrame;
+
+   VkResult queuePresentResult = vkQueuePresentKHR(mGraphicsQueue, &presentInfo);
+   if (queuePresentResult < VK_SUCCESS)
+   {
+      if (queuePresentResult == VK_ERROR_OUT_OF_DATE_KHR || queuePresentResult == VK_SUBOPTIMAL_KHR)
+      {
+         Con::printf("Swapachain out of date or suboptimal! Resetting...");
+         vkDeviceWaitIdle(GFXVK->getVKLogicalDevice());
+         static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->resetSwapchain();
+      }
+      else
+      {
+         AssertFatal(false, "GFXVulkanWindowTarget::beginSceneInternal() - Failed to present the command buffer to the graphics queue!");
+      }
+   }
 }
 
 //U32 GFXVulkanDevice::getTotalVideoMemory()

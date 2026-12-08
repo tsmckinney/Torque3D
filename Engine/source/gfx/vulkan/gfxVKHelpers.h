@@ -26,6 +26,7 @@
 #include "platform/platform.h"
 #include "platform/platformVK.h"
 #include <volk.h>
+#include <vma/vk_mem_alloc.h>
 //-----------------------------------------------------------------------------
 
 #include "core/util/tVector.h"
@@ -58,6 +59,21 @@ public:
 
 extern bool checkPhysicalDeviceCompatibility(VkPhysicalDevice physicalDevice);
 extern bool doesPhysicalDeviceSupportExtension(VkPhysicalDevice physicalDevice, String extensionName);
+
+struct GFXVulkanBuffer
+{
+   VkBuffer buffer = VK_NULL_HANDLE;
+   VmaAllocationInfo allocInfo{};
+   VmaAllocation allocation = VK_NULL_HANDLE;
+};
+
+struct GFXVulkanImage
+{
+   VkImage image = VK_NULL_HANDLE;
+   VkImageView imageView = VK_NULL_HANDLE;
+   VmaAllocation* allocation = VK_NULL_HANDLE;
+   GFXVulkanBuffer imgSrcBuffer;
+};
 
 inline VkFilter minificationFilter(U32 minFilter)
 {
@@ -95,6 +111,33 @@ inline VkSamplerMipmapMode mipmappingFilter(U32 minFilter, U32 mipFilter, U32 /*
          return VK_SAMPLER_MIPMAP_MODE_NEAREST;
       }
    }
+}
+
+namespace Torque {
+   enum VKDescSetLocation
+   {
+      VK_VertexAttrib_Position = 0,
+      VK_VertexAttrib_Normal,
+      VK_VertexAttrib_Color,
+      VK_VertexAttrib_Tangent,
+      VK_VertexAttrib_TangentW,
+      VK_VertexAttrib_Binormal,
+      VK_VertexAttrib_TexCoord0,
+      VK_VertexAttrib_TexCoord1,
+      VK_VertexAttrib_TexCoord2,
+      VK_VertexAttrib_TexCoord3,
+      VK_VertexAttrib_TexCoord4,
+      VK_VertexAttrib_TexCoord5,
+      VK_VertexAttrib_TexCoord6,
+      VK_VertexAttrib_TexCoord7,
+      VK_VertexAttrib_TexCoord8,
+      VK_VertexAttrib_TexCoord9,
+      VK_VertexAttrib_COUNT,
+
+      VK_VertexAttrib_LAST = VK_VertexAttrib_TexCoord9,
+      VK_VertexAttrib_BlendWeight0 = VK_VertexAttrib_TexCoord6,
+      VK_VertexAttrib_BlendIndex0 = VK_VertexAttrib_TexCoord2,
+   };
 }
 
 #endif

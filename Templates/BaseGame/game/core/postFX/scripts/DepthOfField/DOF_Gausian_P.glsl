@@ -23,7 +23,7 @@
 #include "core/rendering/shaders/gl/hlslCompat.glsl"
 #include "shadergen:/autogenConditioners.h"
 
-layout (location = 4) in vec3 wsEyeRay;
+layout (location = 8) in vec3 wsEyeRay;
 #define IN_wsEyeRay wsEyeRay
 layout (location = 0) in vec2 uv0;
 #define IN_uv0 uv0

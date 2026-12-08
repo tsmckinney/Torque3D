@@ -25,14 +25,14 @@
 
 layout (location = 0) in vec4 vPosition;
 layout (location = 6) in vec2 vTexCoord0;
-layout (location = 7) in vec2 vTexCoord1;
+layout (location = 7) in vec3 vTexCoord1;
 
 #define IN_pos  vPosition
 #define _IN_uv vTexCoord0
 #define IN_wsEyeRay vTexCoord1
 
 #define OUT_hpos gl_Position
-out vec3 wsEyeRay;
+layout (location = 8) out vec3 wsEyeRay;
 #define OUT_wsEyeRay wsEyeRay
 layout (location = 0) out vec2 uv0;
 #define OUT_uv0 uv0
@@ -40,7 +40,7 @@ layout (location = 1) out vec2 uv1;
 #define OUT_uv1 uv1
 layout (location = 2) out vec2 uv2;
 #define OUT_uv2 uv2
-layout (location = 2) out vec2 uv3;
+layout (location = 3) out vec2 uv3;
 #define OUT_uv3 uv3
 layout (location = 4) out vec2 uv4;
 #define OUT_uv4 uv4
@@ -86,6 +86,8 @@ void main()
    OUT_uv6 = viewportCoordToRenderTarget( OUT_uv6, rtParams0 );
    OUT_uv7 = viewportCoordToRenderTarget( OUT_uv7, rtParams0 );
    */
-   
+
+   OUT_wsEyeRay = IN_wsEyeRay;
+
    correctSSP(gl_Position);
 }

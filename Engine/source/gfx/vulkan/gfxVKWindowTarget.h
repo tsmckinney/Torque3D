@@ -34,14 +34,14 @@
 class GFXVulkanSwapChain
 {
 public:
-   VkSwapchainKHR mSwapchain;
-   VkExtent2D mExtent;
+   VkSwapchainKHR mSwapchain = VK_NULL_HANDLE;
+   VkExtent2D mExtent{};
    Vector<VkImage> mSwapImages;
    Vector<VkImageView> mSwapImageViews;
    Vector<VkFramebuffer> mSwapFramebuffers;
-   VkImage mDepthImage;
-   VmaAllocation mDepthAlloc;
-   VkImageView mDepthView;
+   VkImage mDepthImage = VK_NULL_HANDLE;
+   VmaAllocation mDepthAlloc = VK_NULL_HANDLE;
+   VkImageView mDepthView = VK_NULL_HANDLE;
 };
 
 class GFXVulkanWindowTarget : public GFXWindowTarget
@@ -88,8 +88,8 @@ public:
 
     GFXDevice* mDevice;
     GFXVulkanSwapChain mSwapchain;
-    GFXFormat mDepthFormat;
-    VkRenderPass mMainRenderPass;
+    GFXFormat mDepthFormat = GFXFormatD32;
+    VkRenderPass mMainRenderPass = VK_NULL_HANDLE;
 };
 
 #endif

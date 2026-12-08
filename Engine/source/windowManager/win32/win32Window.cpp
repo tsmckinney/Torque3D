@@ -128,16 +128,6 @@ void* Win32Window::getSystemWindow(const WindowSystem system)
      return NULL;
 }
 
-GFXDevice * Win32Window::getGFXDevice()
-{
-	return mDevice;
-}
-
-GFXWindowTarget * Win32Window::getGFXTarget()
-{
-	return mTarget;
-}
-
 const GFXVideoMode & Win32Window::getVideoMode()
 {
 	return mVideoMode;

@@ -26,9 +26,12 @@
 #include "core/util/refBase.h"
 #include "gfx/gfxShader.h"
 #include "gfx/vulkan/gfxVKDevice.h"
+#include "gfx/vulkan/gfxVKHelpers.h"
 #include "core/util/tSignal.h"
 #include "core/util/tDictionary.h"
 
+#include <volk.h>
+#include <vk_mem_alloc.h>
 #include <glslang/Public/ShaderLang.h>
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/SPIRV/GlslangToSpv.h>
@@ -53,7 +56,7 @@ struct BufferRange
 
 struct ConstantBuffer
 {
-   VkBuffer bufHandle;
+   GFXVulkanBuffer bufHandle;
    U8* data;
    U32 size;
    bool isDirty;
@@ -227,8 +230,8 @@ protected:
    VkShaderModule mVKPixelShader;
    VkShaderModule mVKGeometryShader;
    Vector<VkPipelineShaderStageCreateInfo> mVKShaderStages;
-   VkPipelineLayout mPipelineLayout;
-   VkPipeline mGraphicsPipeline; // We're considering this to be our OpenGL program equivalent; it manages a lot of the same things, and then some.
+   VkPipelineLayout mPipelineLayout = VK_NULL_HANDLE;
+   VkPipeline mGraphicsPipeline = VK_NULL_HANDLE; // We're considering this to be our OpenGL program equivalent; it manages a lot of the same things, and then some.
    /// @}
 
    /// @name Internal glslang handles used for parsing shaders
@@ -250,32 +253,5 @@ protected:
 
    GFXShaderConstType convertConstType(U32 constType);
 };
-
-namespace Torque {
-   enum VKDescSetLocation
-   {
-      VK_VertexAttrib_Position = 0,
-      VK_VertexAttrib_Normal,
-      VK_VertexAttrib_Color,
-      VK_VertexAttrib_Tangent,
-      VK_VertexAttrib_TangentW,
-      VK_VertexAttrib_Binormal,
-      VK_VertexAttrib_TexCoord0,
-      VK_VertexAttrib_TexCoord1,
-      VK_VertexAttrib_TexCoord2,
-      VK_VertexAttrib_TexCoord3,
-      VK_VertexAttrib_TexCoord4,
-      VK_VertexAttrib_TexCoord5,
-      VK_VertexAttrib_TexCoord6,
-      VK_VertexAttrib_TexCoord7,
-      VK_VertexAttrib_TexCoord8,
-      VK_VertexAttrib_TexCoord9,
-      VK_VertexAttrib_COUNT,
-
-      VK_VertexAttrib_LAST = VK_VertexAttrib_TexCoord9,
-      VK_VertexAttrib_BlendWeight0 = VK_VertexAttrib_TexCoord6,
-      VK_VertexAttrib_BlendIndex0 = VK_VertexAttrib_TexCoord2,
-   };
-}
 
 #endif // _GFXGLSHADER_H_

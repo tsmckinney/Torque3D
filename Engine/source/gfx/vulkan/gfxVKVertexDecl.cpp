@@ -25,6 +25,7 @@
 //-----------------------------------------------------------------------------
 
 #include "gfx/vulkan/gfxVKDevice.h"
+#include "gfx/vulkan/gfxVKHelpers.h"
 #include "gfx/vulkan/gfxVKVertexDecl.h"
 
 void GFXVulkanVertexDecl::init(const GFXVertexFormat *format)
@@ -38,32 +39,41 @@ void GFXVulkanVertexDecl::init(const GFXVertexFormat *format)
 
 void GFXVulkanVertexDecl::prepareVertexFormat() const
 {
-   AssertFatal(mFormat, "GFXVulkanVertexDecl - Not inited");
-   /*if( GFXVK->mCapabilities.vertexAttributeBinding )
+   AssertFatal(mFormat, "GFXVulkanVertexDecl::prepareVertexFormat - Vertex format not initialized!");
+
+   std::array<VkVertexInputAttributeDescription, Torque::VK_VertexAttrib_COUNT> attributeDescriptions{};
+   for (U32 i = 0; i < mVKVerticesFormat.size(); i++)
    {
-      for ( U32 i=0; i < glVerticesFormat.size(); i++ )
+      const TVkVertexAttribData& vkElement = mVKVerticesFormat[i];
+
+      VkVertexInputAttributeDescription attrDesc{};
+      attrDesc.binding = vkElement.stream;
+      attrDesc.location = vkElement.attrIndex;
+      attrDesc.offset = vkElement.pointerFirst;
+      attrDesc.format = vkElement.format;
+      //glVertexAttribFormat(glElement.attrIndex, glElement.elementCount, glElement.type, glElement.normalized, (uintptr_t)glElement.pointerFirst);
+      //glVertexAttribBinding(glElement.attrIndex, glElement.stream);
+
+      if (vkElement.format != VK_FORMAT_UNDEFINED)
       {
-         const TVkVertexAttribData &vkElement = mVKVerticesFormat[i];
-      
-         glVertexAttribFormat( glElement.attrIndex, glElement.elementCount, glElement.type, glElement.normalized, (uintptr_t)glElement.pointerFirst );
-         glVertexAttribBinding( glElement.attrIndex, glElement.stream );
+         attributeDescriptions[vkElement.attrIndex] = attrDesc;
       }
+   }
 
-      updateActiveVertexAttrib( GFXGL->getOpenglCache()->getCacheVertexAttribActive() );
+   updateActiveVertexAttrib(attributeDescriptions);
 
-      return;
-   }*/
+   return;
 }
 
 void GFXVulkanVertexDecl::prepareBuffer_old(U32 stream, S32 mBuffer, S32 mDivisor) const
 {
-   PROFILE_SCOPE(GFXGLVertexDecl_prepare);
+   PROFILE_SCOPE(GFXVulkanVertexDecl_prepare);
    AssertFatal(mFormat, "GFXGLVertexDecl - Not inited");
 
    /*if( GFXGL->mCapabilities.vertexAttributeBinding )
       return;*/   
 
-	// Bind the buffer...
+   // Bind the buffer...
    //glBindBuffer(GL_ARRAY_BUFFER, mBuffer);
    //GFXGL->getOpenglCache()->setCacheBinded(GL_ARRAY_BUFFER, mBuffer);
 
@@ -88,9 +98,32 @@ void GFXVulkanVertexDecl::prepareBuffer_old(U32 stream, S32 mBuffer, S32 mDiviso
    }
 }
 
-void GFXVulkanVertexDecl::updateActiveVertexAttrib(U32 lastActiveMask) const
+void GFXVulkanVertexDecl::updateActiveVertexAttrib(std::array<VkVertexInputAttributeDescription, Torque::VK_VertexAttrib_COUNT> attrs) const
 {
    AssertFatal(mVertexAttribActiveMask, "GFXGLVertexDecl::updateActiveVertexAttrib - No vertex attribute are active");
+   VkVertexInputBindingDescription* VKVertexBinding = new VkVertexInputBindingDescription{};
+   VKVertexBinding->binding = 0;
+   VKVertexBinding->stride = 66;
+   VKVertexBinding->inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+   VkPipelineVertexInputStateCreateInfo* vertexInputState = new VkPipelineVertexInputStateCreateInfo{};
+   vertexInputState->sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+   vertexInputState->vertexBindingDescriptionCount = 1;
+   vertexInputState->pVertexBindingDescriptions = VKVertexBinding;
+   std::vector<VkVertexInputAttributeDescription> allAttrs = GFXVK->getVKPipelineInterface().mAtttributeDescriptions;
+   for (S32 i = 0; i < attrs.size(); i++)
+   {
+      if (attrs[i].format != VK_FORMAT_UNDEFINED)
+      {
+         allAttrs.push_back(attrs[i]);
+      }
+   }
+   GFXVK->getVKPipelineInterface().mAtttributeDescriptions = allAttrs;
+   vertexInputState->vertexAttributeDescriptionCount = allAttrs.size();
+   vertexInputState->pVertexAttributeDescriptions = GFXVK->getVKPipelineInterface().mAtttributeDescriptions.data();
+
+   GFXVK->getVKPipelineInterface().mActiveVertexInputState = vertexInputState;
+
 
    //U32 lastActiveVerxtexAttrib = GFXGL->getOpenglCache()->getCacheVertexAttribActive();
    //if(mVertexAttribActiveMask == lastActiveVerxtexAttrib)
@@ -115,6 +148,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat2()
    {
       _initVerticesFormat(i);
    }
+   prepareVertexFormat();
 }
 
 void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
@@ -143,8 +177,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
       if(element.getStreamIndex() != stream)
          continue;
 
-      mVKVerticesFormat.increment();
-      TVkVertexAttribData &vkElement = mVKVerticesFormat.last();
+      TVkVertexAttribData vkElement{};
       vkElement.stream = element.getStreamIndex();
 
       if ( element.isSemantic( GFXSemantic::POSITION ) )
@@ -152,9 +185,9 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.attrIndex = Torque::VK_VertexAttrib_Position;
          vkElement.elementCount = element.getSizeInBytes() / 4;
          vkElement.normalized = false;
-         //vkElement.type = GL_FLOAT;
+         vkElement.format = VK_FORMAT_R32G32B32A32_SFLOAT;
          vkElement.stride = vertexSize;
-         vkElement.pointerFirst = (void*)(uintptr_t)buffer;
+         vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
       }
@@ -163,9 +196,9 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.attrIndex = Torque::VK_VertexAttrib_Normal;
          vkElement.elementCount = 3;
          vkElement.normalized = false;
-         //vkElement.type = GL_FLOAT;
+         vkElement.format = VK_FORMAT_R32G32B32_SFLOAT;
          vkElement.stride = vertexSize;
-         vkElement.pointerFirst = (void*)(uintptr_t)buffer;
+         vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
       }
@@ -174,9 +207,9 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.attrIndex = Torque::VK_VertexAttrib_Tangent;
          vkElement.elementCount = 3;
          vkElement.normalized = false;
-         //vkElement.type = GL_FLOAT;
+         vkElement.format = VK_FORMAT_R32G32B32_SFLOAT;
          vkElement.stride = vertexSize;
-         vkElement.pointerFirst = (void*)(uintptr_t)buffer;
+         vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
       }
@@ -185,9 +218,9 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.attrIndex = Torque::VK_VertexAttrib_TangentW;
          vkElement.elementCount = element.getSizeInBytes()/4;
          vkElement.normalized = false;
-         //vkElement.type = GL_FLOAT;
+         vkElement.format = VK_FORMAT_R32_SFLOAT;
          vkElement.stride = vertexSize;
-         vkElement.pointerFirst = (void*)(uintptr_t)buffer;
+         vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
       }
@@ -196,9 +229,9 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.attrIndex = Torque::VK_VertexAttrib_Binormal;
          vkElement.elementCount = 3;
          vkElement.normalized = false;
-         //vkElement.type = GL_FLOAT;
+         vkElement.format = VK_FORMAT_R32G32B32_SFLOAT; //GL_FLOAT
          vkElement.stride = vertexSize;
-         vkElement.pointerFirst = (void*)(uintptr_t)buffer;
+         vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
       }
@@ -207,9 +240,9 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.attrIndex = Torque::VK_VertexAttrib_Color;
          vkElement.elementCount = element.getSizeInBytes();
          vkElement.normalized = true;
-         //vkElement.type = GL_UNSIGNED_BYTE;
+         vkElement.format = VK_FORMAT_R32G32B32A32_SFLOAT; //GL_FLOAT
          vkElement.stride = vertexSize;
-         vkElement.pointerFirst = (void*)(uintptr_t)buffer;
+         vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
       }
@@ -218,9 +251,9 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.attrIndex = Torque::VK_VertexAttrib_BlendWeight0 + element.getSemanticIndex();
          vkElement.elementCount = 4;
          vkElement.normalized = false;
-         //vkElement.type = GL_FLOAT;
+         vkElement.format = VK_FORMAT_R32G32B32A32_SFLOAT; //GL_FLOAT
          vkElement.stride = vertexSize;
-         vkElement.pointerFirst = (void*)(uintptr_t)buffer;
+         vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
       }
@@ -229,9 +262,9 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.attrIndex = Torque::VK_VertexAttrib_BlendIndex0 + element.getSemanticIndex();
          vkElement.elementCount = 4;
          vkElement.normalized = false;
-         //vkElement.type = GL_UNSIGNED_BYTE;
+         vkElement.format = VK_FORMAT_R32G32B32A32_UINT; //GL_UNSIGNED_BYTE;
          vkElement.stride = vertexSize;
-         vkElement.pointerFirst = (void*)(uintptr_t)buffer;
+         vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
       }
@@ -243,15 +276,16 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.attrIndex = Torque::VK_VertexAttrib_TexCoord0 + texCoordIndex;
             
          vkElement.normalized = false;
-         //vkElement.type = GL_FLOAT;
+         vkElement.format = VK_FORMAT_R32G32B32A32_SFLOAT; //GL_FLOAT
          vkElement.stride = vertexSize;
-         vkElement.pointerFirst = (void*)(uintptr_t)buffer;
+         vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
          ++texCoordIndex;
       }
+      mVKVerticesFormat.push_back(vkElement);
 
-      AssertFatal(!( mVertexAttribActiveMask & BIT(vkElement.attrIndex) ), "GFXGLVertexBuffer::_initVerticesFormat - Duplicate vertex attrib index");
+      AssertFatal(!( mVertexAttribActiveMask & BIT(vkElement.attrIndex) ), "GFXVulkanVertexBuffer::_initVerticesFormat - Duplicate vertex attribute index/location detected!");
       mVertexAttribActiveMask |= BIT(vkElement.attrIndex);
    }
 

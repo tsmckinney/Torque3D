@@ -216,7 +216,7 @@ void GFXVulkanWindowTarget::setupRenderPassAndFramebuffer()
 
    AssertFatal(vkCreateRenderPass(GFXVK->getVKLogicalDevice(), &renderPassCI, NULL, &mMainRenderPass) == VK_SUCCESS,
       "GFXVulkanWindowTarget::setupRenderPassAndFramebuffer() - Failed to create a render pass!");
-   GFXVK->getVKPipelineInterface()->mRenderPasses.push_front(mMainRenderPass);
+   GFXVK->getVKPipelineInterface().mRenderPasses.push_front(mMainRenderPass);
 
    mSwapchain.mSwapFramebuffers.setSize(mSwapchain.mSwapImageViews.size());
    for (VkImageView imageView : mSwapchain.mSwapImageViews)
@@ -238,6 +238,7 @@ void GFXVulkanWindowTarget::setupRenderPassAndFramebuffer()
       AssertFatal(vkCreateFramebuffer(GFXVK->getVKLogicalDevice(), &framebufferCI, NULL, &mSwapchain.mSwapFramebuffers[i]) == VK_SUCCESS,
          "GFXVulkanWindowTarget::setupRenderPassAndFramebuffer() - Failed to create one of the needed framebuffers!");
    }
+   GFXVK->setActiveRenderTarget(this);
 }
 
 void GFXVulkanWindowTarget::resetSwapchain()
@@ -253,6 +254,7 @@ void GFXVulkanWindowTarget::resetSwapchain()
    vkDestroySwapchainKHR(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapchain, nullptr);
 
    createSwapChain();
+   setupRenderPassAndFramebuffer();
 }
 
 bool GFXVulkanWindowTarget::present() {

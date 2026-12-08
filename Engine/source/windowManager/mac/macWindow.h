@@ -162,8 +162,6 @@ private:
    static MacWindow* sInstance;
    
    NSWindow* mCocoaWindow;
-   GFXDevice *mDevice;
-   GFXWindowTargetRef mTarget;
    GFXVideoMode mCurrentMode;
    
    MacWindow *mNextWindow;

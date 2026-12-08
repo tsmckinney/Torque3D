@@ -31,23 +31,34 @@
 #include "gfx/gfxInit.h"
 #include "gfx/gfxFence.h"
 #include "gfx/vulkan/gfxVKEnumTranslate.h"
+#include "gfx/vulkan/gfxVKHelpers.h"
 
 class GFXVulkanVertexBuffer : public GFXVertexBuffer 
 {
-   unsigned char* tempBuf;
 public:
    GFXVulkanVertexBuffer( GFXDevice *device, 
                         U32 numVerts, 
                         const GFXVertexFormat *vertexFormat, 
                         U32 vertexSize, 
                         GFXBufferType bufferType );
-   void lock(U32 vertexStart, U32 vertexEnd, void **vertexPtr) override;
+   ~GFXVulkanVertexBuffer();
+   void lock(U32 vertexStart, U32 vertexEnd, void** vertexPtr) override;
    void unlock() override;
    void prepare() override;
 
    void zombify() override;
    void resurrect() override;
+   GFXVulkanBuffer mVKVolatileBuffer;
    StrongRefPtr<GFXVulkanVertexBuffer> mVolatileBuffer;
+   void* mLockedBuffer;
+#ifdef TORQUE_DEBUG
+#define _VBGuardString "GFX_VERTEX_BUFFER_GUARD_STRING"
+   U8* mDebugGuardBuffer;
+
+#endif TORQUE_DEBUG
+
+   bool mIsFirstLock;
+   bool mClearAtFrameEnd;
 };
 
 #endif

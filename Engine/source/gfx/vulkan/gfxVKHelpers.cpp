@@ -153,6 +153,7 @@ bool checkPhysicalDeviceCompatibility(VkPhysicalDevice physicalDevice)
    }
 
    Vector<const char*> reqdExts;
+   reqdExts.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
    reqdExts.push_back(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
    reqdExts.push_back(VK_KHR_PIPELINE_BINARY_EXTENSION_NAME);
    reqdExts.push_back(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME);

@@ -8,6 +8,18 @@ endif (APPLE)
 # ------------------------------------------------------------------
 # Find all dependencies (using vcpkg's toolchain integration)
 # ------------------------------------------------------------------
+if(TORQUE_VULKAN)
+  if(NOT IS_DIRECTORY $ENV{VULKAN_SDK})
+    message(WARNING "Vulkan SDK not found! If it is installed, please set the VULKAN_SDK environment variable on your machine.")
+  else()
+    message(STATUS "Found Vulkan SDK in $ENV{VULKAN_SDK}.")
+  endif()
+  if(DEFINED ENV{VULKAN_SDK}})
+    list(APPEND CMAKE_PREFIX_PATH "$ENV{VULKAN_SDK}")
+  endif()
+  include_directories(SYSTEM $ENV{VULKAN_SDK}/Include/vulkan)
+endif()
+
 find_package(Ogg CONFIG REQUIRED)
 find_package(Vorbis CONFIG REQUIRED)
 find_package(FLAC CONFIG REQUIRED)
@@ -15,6 +27,7 @@ find_package(Opus CONFIG REQUIRED)
 find_package(unofficial-theora CONFIG REQUIRED)
 find_package(SndFile CONFIG REQUIRED)
 find_package(glslang CONFIG REQUIRED)
+find_package(Vulkan REQUIRED)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 find_package(volk CONFIG REQUIRED)
 set(TORQUE_LINK_THIRDPARTY ${TORQUE_LINK_THIRDPARTY}
@@ -26,6 +39,7 @@ set(TORQUE_LINK_THIRDPARTY ${TORQUE_LINK_THIRDPARTY}
     unofficial::theora::theora unofficial::theora::theoradec unofficial::theora::theoraenc
     SndFile::sndfile
     volk::volk
+    Vulkan::Vulkan
     GPUOpen::VulkanMemoryAllocator
     glslang::glslang glslang::SPIRV glslang::glslang-default-resource-limits
 )

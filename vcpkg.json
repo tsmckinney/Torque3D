@@ -12,6 +12,7 @@
         "default-features": false, 
         "features": [ "external-libs" ] 
     },
+    "vulkan",
     "glslang",
     "vulkan-memory-allocator",
     "volk"

@@ -40,6 +40,7 @@ Var * AppVertConnectorGLSL::getElement(   RegisterType type,
          Var *newVar = new Var;
          mElementList.push_back( newVar );
          newVar->setConnectName( "vPosition" );
+         newVar->location = 0;
          return newVar;
       }
 
@@ -48,6 +49,7 @@ Var * AppVertConnectorGLSL::getElement(   RegisterType type,
          Var *newVar = new Var;
          mElementList.push_back( newVar );
          newVar->setConnectName( "vNormal" );
+         newVar->location = 1;
          return newVar;
       }
 
@@ -56,6 +58,7 @@ Var * AppVertConnectorGLSL::getElement(   RegisterType type,
          Var *newVar = new Var;
          mElementList.push_back( newVar );
          newVar->setConnectName( "vBinormal" );
+         newVar->location = 2;
          return newVar;
       }      
 
@@ -64,6 +67,7 @@ Var * AppVertConnectorGLSL::getElement(   RegisterType type,
          Var *newVar = new Var;
          mElementList.push_back( newVar );
          newVar->setConnectName( "vColor" );
+         newVar->location = 5;
          return newVar;
       }
 
@@ -72,14 +76,16 @@ Var * AppVertConnectorGLSL::getElement(   RegisterType type,
          Var *newVar = new Var;
          mElementList.push_back( newVar );         
          newVar->setConnectName( "vTangent" );
+         newVar->location = 3;
          return newVar;
       }
 
       case RT_TANGENTW:
       {
          Var *newVar = new Var;
-         mElementList.push_back( newVar );         
+         mElementList.push_back( newVar );   
          newVar->setConnectName( "vTangentW" );
+         newVar->location = 4;
          return newVar;
       }
 
@@ -92,6 +98,7 @@ Var * AppVertConnectorGLSL::getElement(   RegisterType type,
          dSprintf( (char*)out, sizeof(out), "vTexCoord%d", mCurTexElem );
          newVar->setConnectName( out );
          newVar->constNum = mCurTexElem;
+         newVar->location = mCurTexElem + 6;
          newVar->arraySize = numElements;
 
          if ( numRegisters != -1 )
@@ -110,6 +117,7 @@ Var * AppVertConnectorGLSL::getElement(   RegisterType type,
          char out[32];
          const U32 blendIndicesOffset = Torque::GL_VertexAttrib_BlendIndex0 - Torque::GL_VertexAttrib_TexCoord0;
          dSprintf((char*)out, sizeof(out), "vTexCoord%d", blendIndicesOffset + mCurBlendIndicesElem);
+         newVar->location = mCurBlendIndicesElem + 6 + blendIndicesOffset;
          mCurBlendIndicesElem += 1;
          newVar->setConnectName(out);
          return newVar;
@@ -119,10 +127,11 @@ Var * AppVertConnectorGLSL::getElement(   RegisterType type,
       {
          Var *newVar = new Var;
          newVar->constNum = mCurBlendWeightsElem;
-         mElementList.push_back(newVar);
          char out[32];
          const U32 blendWeightsOffset = Torque::GL_VertexAttrib_BlendWeight0 - Torque::GL_VertexAttrib_TexCoord0;
          dSprintf((char*)out, sizeof(out), "vTexCoord%d", blendWeightsOffset + mCurBlendWeightsElem);
+         newVar->location = mCurBlendWeightsElem + 6 + blendWeightsOffset;
+         mElementList.push_back(newVar);
          mCurBlendWeightsElem += 1;
          newVar->setConnectName(out);
          return newVar;
@@ -196,7 +205,7 @@ void AppVertConnectorGLSL::print( Stream &stream, bool isVertexShader )
       for(int j = 0; j < var->arraySize; ++j)
       {        
          const char *name = j == 0 ? var->connectName : avar("vTexCoord%d", var->constNum + j) ;
-         dSprintf( (char*)output, sizeof(output), "in %s %s;\r\n", var->type, name );
+         dSprintf( (char*)output, sizeof(output), "layout(location = %d) in %s %s;\r\n", var->location + j, var->type, name );
          stream.write( dStrlen((char*)output), output );         
       }
 
@@ -218,6 +227,7 @@ Var * VertPixelConnectorGLSL::getElement( RegisterType type,
          Var *newVar = new Var;
          mElementList.push_back( newVar );
          newVar->setConnectName( "POSITION" );
+         newVar->location = 0;
          return newVar;
       }
 
@@ -226,6 +236,7 @@ Var * VertPixelConnectorGLSL::getElement( RegisterType type,
          Var *newVar = new Var;
          mElementList.push_back( newVar );
          newVar->setConnectName( "NORMAL" );
+         newVar->location = 1;
          return newVar;
       }
 
@@ -234,14 +245,16 @@ Var * VertPixelConnectorGLSL::getElement( RegisterType type,
          Var *newVar = new Var;
          mElementList.push_back( newVar );
          newVar->setConnectName( "COLOR" );
+         newVar->location = 5;
          return newVar;
       }
 
-   /*case RT_BINORMAL:
+   case RT_BINORMAL:
       {
          Var *newVar = new Var;
          mElementList.push_back( newVar );
          newVar->setConnectName( "BINORMAL" );
+         newVar->location = 2;
          return newVar;
       }
 
@@ -250,18 +263,18 @@ Var * VertPixelConnectorGLSL::getElement( RegisterType type,
          Var *newVar = new Var;
          mElementList.push_back( newVar );
          newVar->setConnectName( "TANGENT" );
+         newVar->location = 3;
          return newVar;
-      }   */
+      } 
 
    case RT_TEXCOORD:
-   case RT_BINORMAL:
-   case RT_TANGENT:
       {
          Var *newVar = new Var;
          newVar->arraySize = numElements;
 
          char out[32];
          dSprintf( (char*)out, sizeof(out), "TEXCOORD%d", mCurTexElem );
+         newVar->location = 6+mCurTexElem;
          newVar->setConnectName( out );
 
          if ( numRegisters != -1 )
@@ -313,9 +326,9 @@ void VertPixelConnectorGLSL::print( Stream &stream, bool isVerterShader )
          continue;
 
       if(var->arraySize <= 1)
-         dSprintf((char*)output, sizeof(output), "%s %s _%s_;\r\n", (isVerterShader ? "out" : "in"), var->type, var->connectName);
+         dSprintf((char*)output, sizeof(output), "layout(location = %d) %s %s _%s_;\r\n", var->location, (isVerterShader ? "out" : "in"), var->type, var->connectName);
       else
-         dSprintf((char*)output, sizeof(output), "%s %s _%s_[%d];\r\n", (isVerterShader ? "out" : "in"),var->type, var->connectName, var->arraySize);      
+         dSprintf((char*)output, sizeof(output), "layout(location = %d) %s %s _%s_[%d];\r\n", var->location, (isVerterShader ? "out" : "in"),var->type, var->connectName, var->arraySize);
 
       stream.write( dStrlen((char*)output), output );
    }
@@ -440,10 +453,28 @@ void VertexParamsDefGLSL::print( Stream &stream, bool isVerterShader )
          if( var->uniform )
          {
             U8 output[256];
-            if(var->arraySize <= 1)
-               dSprintf((char*)output, sizeof(output), "uniform %-8s %-15s;\r\n", var->type, var->name);
+            if (var->arraySize <= 1)
+            {
+               if (dStrstr((char*)var->type, "sampler") != NULL)
+               {
+                  dSprintf((char*)output, sizeof(output), "layout(binding = %d) uniform %-8s %-15s;\r\n", var->constNum, var->type, var->name);
+               }
+               else
+               {
+                  dSprintf((char*)output, sizeof(output), "uniform %-8s %-15s;\r\n", var->type, var->name);
+               }
+            }
             else
-               dSprintf((char*)output, sizeof(output), "uniform %-8s %-15s[%d];\r\n", var->type, var->name, var->arraySize);
+            {
+               if (dStrstr((char*)var->type, "sampler") != NULL)
+               {
+                  dSprintf((char*)output, sizeof(output), "layout(binding = %d) uniform %-8s %-15s[%d];\r\n", var->constNum, var->type, var->name, var->arraySize);
+               }
+               else
+               {
+                  dSprintf((char*)output, sizeof(output), "uniform %-8s %-15s[%d];\r\n", var->type, var->name, var->arraySize);
+               }
+            }
 
             stream.write( dStrlen((char*)output), output );
          }
@@ -465,10 +496,28 @@ void PixelParamsDefGLSL::print( Stream &stream, bool isVerterShader )
          if( var->uniform )
          {
             U8 output[256];
-            if(var->arraySize <= 1)
-               dSprintf((char*)output, sizeof(output), "uniform %-8s %-15s;\r\n", var->type, var->name);
+            if (var->arraySize <= 1)
+            {
+               if (dStrstr((char*)var->type, "sampler") != NULL)
+               {
+                  dSprintf((char*)output, sizeof(output), "layout(binding = %d) uniform %-8s %-15s;\r\n", var->constNum, var->type, var->name);
+               }
+               else
+               {
+                  dSprintf((char*)output, sizeof(output), "uniform %-8s %-15s;\r\n", var->type, var->name);
+               }
+            }
             else
-               dSprintf((char*)output, sizeof(output), "uniform %-8s %-15s[%d];\r\n", var->type, var->name, var->arraySize);
+            {
+               if (dStrstr((char*)var->type, "sampler") != NULL)
+               {
+                  dSprintf((char*)output, sizeof(output), "layout(binding = %d) uniform %-8s %-15s[%d];\r\n", var->constNum, var->type, var->name, var->arraySize);
+               }
+               else
+               {
+                  dSprintf((char*)output, sizeof(output), "uniform %-8s %-15s[%d];\r\n", var->type, var->name, var->arraySize);
+               }
+            }
 
             stream.write( dStrlen((char*)output), output );
          }

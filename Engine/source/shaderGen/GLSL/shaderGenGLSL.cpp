@@ -75,11 +75,11 @@ void ShaderGenPrinterGLSL::printPixelShaderOutputStruct( Stream& stream, const M
     }
 
     WRITESTR(avar("//Fragment shader OUT\r\n"));
-    WRITESTR(avar("out vec4 OUT_col;\r\n"));
+    WRITESTR(avar("layout(location = 0) out vec4 OUT_col;\r\n"));
     for( U32 i = 1; i < 4; i++ )
     {
         if( numMRTs & 1 << i )
-            WRITESTR(avar("out vec4 OUT_col%d;\r\n", i));
+            WRITESTR(avar("layout(location = %d) out vec4 OUT_col%d;\r\n", i, i));
     }
 
     WRITESTR("\r\n");

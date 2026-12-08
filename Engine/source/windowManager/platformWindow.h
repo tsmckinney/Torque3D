@@ -31,6 +31,8 @@
 #ifndef _SIGNAL_H_ //Volumetric Fog
 #include "core/util/tSignal.h"
 #endif
+#include "gfx/gfxTarget.h"
+#include "gfx/gfxStructs.h"
 
 //forward decl's
 class PlatformWindowManager;
@@ -96,6 +98,12 @@ protected:
    // Basically a flag that lets the window manager know that we've handled the splash screen, and to operate as normal.
    bool mDisplayWindow;
 
+   /// The GFX device that we're tied to.
+   GFXDevice* mDevice;
+
+   /// Reference to the render target allocated on this window.
+   GFXWindowTargetRef mTarget;
+
    /// Protected constructor so that the win
    PlatformWindow()
    {
@@ -105,6 +113,8 @@ protected:
       mResizeLocked = false;
       mEnableKeyboardTranslation = false;
       mEnableAccelerators = true;
+      mDevice = NULL;
+      mTarget = NULL;
       mCursorController = NULL;
       mSuppressReset = false;
       mOffscreenRender = false;
@@ -152,13 +162,13 @@ public:
    /// Return a pointer to the GFX device this window is bound to. A GFX
    /// device may use many windows, but a window can only be used by a
    /// single GFX device.
-   virtual GFXDevice *getGFXDevice()=0;
+   virtual GFXDevice *getGFXDevice() { return mDevice; }
 
    /// Return a pointer to this window's render target.
    ///
    /// By setting window targets from different windows, we can effect
    /// rendering to multiple windows from a single device.
-   virtual GFXWindowTarget *getGFXTarget()=0;
+   virtual GFXWindowTarget *getGFXTarget() { return mTarget; };
 
    /// Set the video mode for this window.
    virtual void setVideoMode(const GFXVideoMode &mode);

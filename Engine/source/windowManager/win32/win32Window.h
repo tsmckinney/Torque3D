@@ -76,12 +76,6 @@ private:
    /// The Win32 window style we want to use when windowed.
    DWORD mWindowedWindowStyle;
 
-   /// The GFX device that we're tied to.
-   GFXDevice *mDevice;
-
-   /// Reference to the render target allocated on this window.
-   GFXWindowTargetRef mTarget;
-
    /// Our current size/resolution/fullscreen status.
    GFXVideoMode mVideoMode;
 
@@ -160,9 +154,6 @@ public:
 
    /// Allow windows to translate messages. Used for accelerators.
    bool translateMessage(MSG &msg);
-
-   GFXDevice *getGFXDevice() override;
-   GFXWindowTarget *getGFXTarget() override;
    
    void _setVideoMode(const GFXVideoMode &mode) override;
    const GFXVideoMode &getVideoMode() override;

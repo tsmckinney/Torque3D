@@ -43,9 +43,9 @@ void main()
     }
     else
     {
-        vec3 R = imageColor.r;
-        vec3 G = imageColor.g;
-        vec3 B = imageColor.b;
+        vec3 R = imageColor.rrr;
+        vec3 G = imageColor.ggg;
+        vec3 B = imageColor.bbb;
 
         if(mode == 1) // Protanopia
         {

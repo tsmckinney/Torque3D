@@ -38,6 +38,7 @@
    if (argName == attr_##name) \
    { \
       Con::printf("CHECK_AARG - Found %s at %i", attr_##name, pos);\
+      attribLocations.push_back(pos);\
 /*    glBindAttribLocation(mProgram, pos, attr_##name); */\
       continue; \
    }
@@ -433,9 +434,18 @@ void GFXVulkanShaderConstBuffer::activate(GFXVulkanShaderConstBuffer* prevShader
 
       if (thisBuff.data && thisBuff.isDirty)
       {
-         //glBindBuffer(GL_UNIFORM_BUFFER, thisBuff.bufHandle);
-         //glBufferData(GL_UNIFORM_BUFFER, thisBuff.size, thisBuff.data, GL_DYNAMIC_DRAW);
-         //glBindBufferBase(GL_UNIFORM_BUFFER, thisBufferDesc, thisBuff.bufHandle);
+         VkDeviceSize uboSize{ thisBuff.size };
+         VkBufferCreateInfo uboCI{};
+         uboCI.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+         uboCI.size = uboSize;
+         uboCI.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+
+         VmaAllocationCreateInfo uboAllocCI{};
+         uboAllocCI.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+         uboAllocCI.usage = VMA_MEMORY_USAGE_AUTO;
+         AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &uboCI, &uboAllocCI, &thisBuff.bufHandle.buffer, &thisBuff.bufHandle.allocation, &thisBuff.bufHandle.allocInfo), "GFXVulkanDevice::getDeviceBuffer - Failed to allocate shader constant buffer!");
+
+         memcpy((thisBuff.bufHandle.allocInfo).pMappedData, thisBuff.data, uboSize);
       }
    }
 
@@ -462,7 +472,7 @@ void GFXVulkanShaderConstBuffer::addBuffer(const GFXShaderConstDesc desc)
       mBufferMap[desc.bindPoint].size = desc.size;
       mBufferMap[desc.bindPoint].isDirty = true;
 
-      //mBufferMap[desc.bindPoint].bufHandle = GFXVK->getDeviceBuffer(desc);
+      mBufferMap[desc.bindPoint].bufHandle = GFXVK->getDeviceBuffer(desc);
    }
 }
 
@@ -476,6 +486,7 @@ void GFXVulkanShaderConstBuffer::onShaderReload(GFXVulkanShader* shader)
    AssertFatal(shader == mShader, "GFXVulkanShaderConstBuffer::onShaderReload, mismatched shaders!");
 
    for (auto& pair : mBufferMap) {
+      vmaDestroyBuffer(GFXVK->getVKAllocator(), pair.value.bufHandle.buffer, pair.value.bufHandle.allocation);
       delete[] pair.value.data;
    }
    mBufferMap.clear(); // Clear the map
@@ -494,7 +505,10 @@ GFXVulkanShader::GFXVulkanShader(GFXVulkanDevice* device) :
    mVKPixelShader(nullptr),
    mVKGeometryShader(nullptr),
    mDevice(device),
-   mGlobalConstBuffer(NULL)
+   mGlobalConstBuffer(NULL),
+   mGLSLVertexShader(nullptr),
+   mGLSLPixelShader(nullptr),
+   mGLSLGeometryShader(nullptr)
 {
    mProgram = new glslang::TProgram();
    AssertFatal(glslang::InitializeProcess(), "GFXVulkanShader::GFXVulkanShader - Could not initialize glslang!");
@@ -502,6 +516,7 @@ GFXVulkanShader::GFXVulkanShader(GFXVulkanDevice* device) :
 
 GFXVulkanShader::~GFXVulkanShader()
 {
+   GFXVK->getVKPipelineInterface().destroyPipeline(mGraphicsPipeline, mPipelineLayout);
    clearShaders();
    for (auto& pair : mHandles) {
       if (pair.value != nullptr) {
@@ -522,6 +537,7 @@ void GFXVulkanShader::clearShaders()
    //glDeleteShader(mVertexShader);
    //glDeleteShader(mPixelShader);
    //glDeleteShader(mGeometryShader);
+   vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), mPipelineLayout, nullptr);
    vkDestroyShaderModule(GFXVK->getVKLogicalDevice(), mVKVertexShader, nullptr);
    vkDestroyShaderModule(GFXVK->getVKLogicalDevice(), mVKPixelShader, nullptr);
    vkDestroyShaderModule(GFXVK->getVKLogicalDevice(), mVKGeometryShader, nullptr);
@@ -557,7 +573,7 @@ bool GFXVulkanShader::_init()
 
    String fileName = cachePath.getFileName();
    glslang::TShader shader(EShLangCount);
-   EShLanguage lang;
+   EShLanguage lang = EShLangCount;
    if (!mVertexFile.isEmpty())
    {
       fileName += "_" + mVertexFile.getFileName();
@@ -787,6 +803,14 @@ bool GFXVulkanShader::_init()
       shaderStages |= VK_SHADER_STAGE_GEOMETRY_BIT;
    }
 
+   GFXVK->getVKPipelineInterface().mShaderStages = mVKShaderStages;
+
+   VkDescriptorSetLayoutBinding attribLayoutBinding{};
+   attribLayoutBinding.binding = 0;
+   attribLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+   attribLayoutBinding.descriptorCount = mProgram->getNumPipeInputs();
+   attribLayoutBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+
    // TODO: Reimplement this (and the CHECK_AARG macro in general) in Vulkan later!
    U32 activeAttribs = mProgram->getNumPipeInputs();
    //glGetProgramiv(mProgram, GL_ACTIVE_ATTRIBUTES, &activeAttribs);
@@ -804,6 +828,8 @@ bool GFXVulkanShader::_init()
       FrameTemp<const char*> tempData(maxLength+1);
       *tempData.address() = "\0";
       // Check atributes
+
+      Vector<U32> attribLocations;
       for (U32 i = 0; i < activeAttribs; i++)
       {
          U32 size = mProgram->getPipeInput(i).size;
@@ -821,7 +847,7 @@ bool GFXVulkanShader::_init()
          CHECK_AARG(Torque::VK_VertexAttrib_TangentW, vTangentW, float);
          CHECK_AARG(Torque::VK_VertexAttrib_Binormal, vBinormal, VectorF);
          CHECK_AARG(Torque::VK_VertexAttrib_TexCoord0, vTexCoord0, Point2F);
-         CHECK_AARG(Torque::VK_VertexAttrib_TexCoord1, vTexCoord1, Point2F);
+         CHECK_AARG(Torque::VK_VertexAttrib_TexCoord1, vTexCoord1, VectorF);
          CHECK_AARG(Torque::VK_VertexAttrib_TexCoord2, vTexCoord2, Point2F);
          CHECK_AARG(Torque::VK_VertexAttrib_TexCoord3, vTexCoord3, Point2F);
          CHECK_AARG(Torque::VK_VertexAttrib_TexCoord4, vTexCoord4, Point2F);
@@ -831,9 +857,19 @@ bool GFXVulkanShader::_init()
          CHECK_AARG(Torque::VK_VertexAttrib_TexCoord8, vTexCoord8, Point2F);
          CHECK_AARG(Torque::VK_VertexAttrib_TexCoord9, vTexCoord9, Point2F);
       }
+      VkPipelineVertexInputStateCreateInfo* pipelineState = GFXVK->getVKPipelineInterface().mActiveVertexInputState;
+      Vector<U32> vAttribLocations;
+      for (S32 i = 0; i < pipelineState->vertexAttributeDescriptionCount; i++)
+      {
+         vAttribLocations.push_back_unique(pipelineState->pVertexAttributeDescriptions[i].location);
+      }
+      for (auto attribLocation : attribLocations)
+      {
+         AssertFatal(vAttribLocations.find_next(attribLocation) != *attribLocations.end(), "GFXVulkanShader::_init - Vertex input state does not correspond with the attributes provided!");
+      }
    }
 
-   /*
+   
 
    //always have OUT_col
    //glBindFragDataLocation(mProgram, 0, "OUT_col");
@@ -842,48 +878,47 @@ bool GFXVulkanShader::_init()
    {
       char buffer[10];
       dSprintf(buffer, sizeof(buffer), "OUT_col%u", i);
+      U32 location;
+      U32 numPipeOutputs = mProgram->getNumPipeOutputs();
+      for (U32 index = 0; index < numPipeOutputs; index++)
+      {
+         const char* testName = mProgram->getPipeOutput(index).name.c_str();
+         if (dStrcmp(testName, buffer) == 0)
+         {
+            location = index;
+         }
+      }
       //GLint location = glGetFragDataLocation(mProgram, buffer);
       //if (location > 0)
       //   glBindFragDataLocation(mProgram, i, buffer);
 
    }
 
-   // Link it again!
-   link = mProgram->link((EShMessages)(EShMsgSpvRules | EShMsgVulkanRules));
-   //glGetProgramiv(mProgram, GL_LINK_STATUS, &linkStatus);
+   initConstantDescs();
+   initHandles();
 
-   // Dump the info log to the console
-   logLength = dStrlen(mProgram->getInfoLog());
-   //glGetProgramiv(mProgram, GL_INFO_LOG_LENGTH, (GLint*)&logLength);
-   if (logLength)
-   {
-      FrameAllocatorMarker fam;
-      const char* log = (char*)fam.alloc(logLength);
-      log = mProgram->getInfoLog();
-      //glGetProgramInfoLog(mProgram, logLength, NULL, log);
+   VkDescriptorSetLayoutCreateInfo descSetLayoutCI{};
+   descSetLayoutCI.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+   descSetLayoutCI.bindingCount = 1;
+   descSetLayoutCI.pBindings = &attribLayoutBinding;
 
-      if (link == false)
-      {
-         if (smLogErrors)
-         {
-            Con::errorf("GFXVulkanShader::init - Error linking shader program \"%s\"!", cachePath.getFileName().c_str());
-            Con::errorf("%s", log);
-         }
-      }
-      else
-         if (smLogWarnings)
-         {
-            Con::warnf("Shader program \"%s\": %s",
-               cachePath.getFileName().c_str(), log);
-         }
-   }
+   VkDescriptorSetLayout descSet;
+   AssertFatal(vkCreateDescriptorSetLayout(GFXVK->getVKLogicalDevice(), &descSetLayoutCI, nullptr, &descSet) == VK_SUCCESS, "GFXVulkanShader::init - Could not create a descriptor set layout!");
 
+   VkPipelineLayoutCreateInfo pipelineLayoutCI{};
+   pipelineLayoutCI.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+   pipelineLayoutCI.setLayoutCount = 1;
+   pipelineLayoutCI.pSetLayouts = &descSet;
+   AssertFatal(vkCreatePipelineLayout(GFXVK->getVKLogicalDevice(), &pipelineLayoutCI, nullptr, &mPipelineLayout) == VK_SUCCESS, "GFXVulkanShader::init - Could not generate a pipeline layout!");
 
-   // If we failed to link, bail.
-   if (link == false)
-      return false;
+   AssertFatal(GFXVK->getVKPipelineInterface().canGeneratePipeline(), "GFXVulkanShader::init - Missing required features for generating a graphics pipeline to use!");
 
-   U32 binaryLength;
+   GFXVK->getVKPipelineInterface().generatePipeline(mGraphicsPipeline, mPipelineLayout);
+
+   // Bind our new pipeline.
+   //mDevice->setShader(this, false);
+
+   /*U32 binaryLength;
    //glGetProgramiv(mProgram, GL_PROGRAM_BINARY_LENGTH, &binaryLength);
 
    if (binaryLength)
@@ -904,9 +939,6 @@ bool GFXVulkanShader::_init()
       }
    }
    */
-
-   initConstantDescs();
-   initHandles();
 
    // PLAN: Set up the graphics pipeline *here.* As for binaries, I'll need to see how
    // Vulkan serializes graphics pipelines.
@@ -1028,11 +1060,11 @@ void GFXVulkanShader::initConstantDescs()
    //
       S32 size = mProgram->getUniform(i).size;
       U32 type = mProgram->getUniform(i).glDefineType;
-      *uniformName.address() = String::VToString(mProgram->getUniform(i).name.c_str(), {});
+      *uniformName.address() = mProgram->getUniform(i).name.c_str();
       //glGetActiveUniform(mProgram, i, maxNameLength, NULL, &size, &type, uniformName);
 
       GFXShaderConstDesc desc;
-      desc.name = String((char*)uniformName.address());
+      desc.name = *uniformName.address();
       // Remove array brackets from the name
       desc.name = desc.name.substr(0, desc.name.find('['));
       // Insert $ to match D3D behavior of having a $ prepended to parameters to main.
@@ -1049,7 +1081,6 @@ void GFXVulkanShader::initConstantDescs()
 
 GFXShaderConstType GFXVulkanShader::convertConstType(U32 constType)
 {
-   Con::printf("Const type: %X", constType);
    switch (constType)
    {
    case 0x1406: // GL_FLOAT
@@ -1163,11 +1194,21 @@ void GFXVulkanShader::initHandles()
             obj = (glslang::TObjectReflection*) & mProgram->getUniform(index);
          }
       }
+      U32 numAttributes = mProgram->getNumPipeInputs();
+      for (U32 index = 0; index < numAttributes; index++)
+      {
+         const char* testName = mProgram->getPipeInput(index).name.c_str();
+         const char* desiredName = &desc.name.c_str()[1];
+         if (dStrcmp(testName, desiredName) == 0)
+         {
+            obj = (glslang::TObjectReflection*)&mProgram->getPipeInput(index);
+         }
+      }
       loc = obj != nullptr ? obj->layoutLocation() : -1;
       //GLint loc = glGetUniformLocation(mProgram, &desc.name.c_str()[1]);
 
       // The location for uniforms inside a UBO come back as -1.
-      AssertFatal(loc != -1, avar("uniform %s in shader file Vert: (%s) Frag: (%s)", &desc.name.c_str()[1], mVertexFile.getFullPath().c_str(), mPixelFile.getFullPath().c_str()));
+      AssertFatal(loc != -1, avar("GFXVulkanShader::initHandles - Could not find uniform %s in shader program! Vert: (%s) Frag: (%s)", &desc.name.c_str()[1], mVertexFile.getFullPath().c_str(), mPixelFile.getFullPath().c_str()));
 
       HandleMap::Iterator handle = mHandles.find(desc.name);
       S32 sampler = -1;
@@ -1177,7 +1218,7 @@ void GFXVulkanShader::initHandles()
          desc.constType == GFXSCT_SamplerTextureArray)
       {
          S32 idx = mSamplerNamesOrdered.find_next(desc.name);
-         AssertFatal(idx != -1, "");
+         AssertFatal(idx != -1, String::ToString("GFXVulkanShader::initHandles - Could not find sampler %s in shader program! Vert: (%s) Frag: (%s)", desc.name, mVertexFile.getFullPath().c_str(), mPixelFile.getFullPath().c_str()));
          sampler = idx; //assignedSamplerNum++;
          desc.samplerReg = idx;
       }
@@ -1186,7 +1227,7 @@ void GFXVulkanShader::initHandles()
       {
          if (desc.bindPoint == -1)
          {
-            AssertFatal(loc != -1, avar("uniform %s in shader file Vert: (%s) Frag: (%s)", &desc.name.c_str()[1], mVertexFile.getFullPath().c_str(), mPixelFile.getFullPath().c_str()));
+            AssertFatal(loc != -1, avar("GFXVulkanShader::initHandles - Could not find uniform %s in shader program! Vert: (%s) Frag: (%s)", &desc.name.c_str()[1], mVertexFile.getFullPath().c_str(), mPixelFile.getFullPath().c_str()));
             desc.bindPoint = loc;
             mHandles[desc.name]->mUBOUniform = false;
          }
@@ -1201,7 +1242,7 @@ void GFXVulkanShader::initHandles()
       {
          if (desc.bindPoint == -1)
          {
-            AssertFatal(loc != -1, avar("uniform %s in shader file Vert: (%s) Frag: (%s)", &desc.name.c_str()[1], mVertexFile.getFullPath().c_str(), mPixelFile.getFullPath().c_str()));
+            AssertFatal(loc != -1, avar("GFXVulkanShader::initHandles - Could not find uniform %s in shader program! Vert: (%s) Frag: (%s)", &desc.name.c_str()[1], mVertexFile.getFullPath().c_str(), mPixelFile.getFullPath().c_str()));
             desc.bindPoint = loc;
             mHandles[desc.name] = new GFXVulkanShaderConstHandle(this, desc);
             mHandles[desc.name]->mUBOUniform = false;
@@ -1246,9 +1287,6 @@ void GFXVulkanShader::initHandles()
       mGlobalConstBuffer = new U8[constBufferSize];
       dMemset(mGlobalConstBuffer, 0, constBufferSize);
    }
-
-   // Set our program so uniforms are assigned properly.
-   mDevice->setShader(this, false);
 
    // Iterate through uniforms to set sampler numbers.
    for (HandleMap::Iterator iter = mHandles.begin(); iter != mHandles.end(); ++iter)
@@ -1363,7 +1401,7 @@ void GFXVulkanShader::setConstantsFromBuffer(U8* buffer)
    for (HandleMap::Iterator i = mHandles.begin(); i != mHandles.end(); ++i)
    {
       GFXVulkanShaderConstHandle* handle = i->value;
-      AssertFatal(handle, "GFXVulkanShader::setConstantsFromBuffer - Null handle");
+      AssertFatal(handle, "GFXVulkanShader::setConstantsFromBuffer - Null handle detected!");
       // skip ubo uniforms.
       if (handle->mUBOUniform || !handle->isValid())
          continue;
@@ -1422,8 +1460,8 @@ void GFXVulkanShader::setConstantsFromBuffer(U8* buffer)
       //   glUniformMatrix3fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
          break;
       case GFXSCT_Float4x3:
-      //   // NOTE: To save a transpose here we could store the matrix transposed (i.e. column major) in the constant buffer.
-      //   // See _mesa_uniform_matrix in the mesa source for the correct transpose algorithm for a 4x3 matrix.
+         // NOTE: To save a transpose here we could store the matrix transposed (i.e. column major) in the constant buffer.
+         // See _mesa_uniform_matrix in the mesa source for the correct transpose algorithm for a 4x3 matrix.
       //   glUniformMatrix4x3fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
          break;
       case GFXSCT_Float4x4:
@@ -1453,7 +1491,7 @@ GFXShaderConstBufferRef GFXVulkanShader::allocConstBuffer()
 
 void GFXVulkanShader::useProgram()
 {
-   //glUseProgram(mProgram);
+   vkCmdBindPipeline(GFXVK->getVKActiveCommandBuffer(), VK_PIPELINE_BIND_POINT_GRAPHICS, mGraphicsPipeline);
 }
 
 void GFXVulkanShader::zombify()
@@ -1650,7 +1688,7 @@ bool GFXVulkanShader::initShader(glslang::TShader* shader,
 {
    PROFILE_SCOPE(GFXVulkanShader_CompileShader);
 
-   EShLanguage lang;
+   EShLanguage lang = EShLangCount;
 
    switch (stage)
    {

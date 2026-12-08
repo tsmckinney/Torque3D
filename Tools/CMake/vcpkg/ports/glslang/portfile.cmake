@@ -6,8 +6,7 @@ vcpkg_extract_source_archive(
     SOURCE_PATH
     ARCHIVE "${LOCAL_ARCHIVE}"
     PATCHES
-        0001-fix-entry-points.patch    
-        0002-allow-location-at-any-time.patch
+        0001-allow-location-at-any-time.patch
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS

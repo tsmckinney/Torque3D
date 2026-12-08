@@ -63,12 +63,6 @@ private:
    /// Our former Parent
    SDL_Window *mOldParent;   
 
-   /// The GFX device that we're tied to.
-   GFXDevice *mDevice;
-
-   /// Reference to the render target allocated on this window.
-   GFXWindowTargetRef mTarget;
-
    /// Our current size/resolution/fullscreen status.
    GFXVideoMode mVideoMode;
 
@@ -116,9 +110,6 @@ public:
       mMenuHandle = menuHandle;
    }   
 
-   GFXDevice *getGFXDevice() override;
-   GFXWindowTarget *getGFXTarget() override;
-   
    void _setVideoMode(const GFXVideoMode &mode) override;
    const GFXVideoMode &getVideoMode() override;
    bool clearFullscreen() override;

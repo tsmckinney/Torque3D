@@ -127,6 +127,7 @@ struct Var : public LangElement
    bool  texture;       //for D3D11 texture variables
    U32   arraySize;     // 1 = no array, > 1 array of "type"
    U32   rank;          // optional rank system to assist in sorting vars if needed
+   U32   location;
 
    static U32  texUnitCount;
    static U32  getTexUnitNum(U32 numElements = 1);

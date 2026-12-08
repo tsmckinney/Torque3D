@@ -110,8 +110,6 @@ mOwningManager(NULL),
 mNextWindow(NULL),
 mWindowHandle(NULL),
 mOldParent(NULL),
-mDevice(NULL),
-mTarget(NULL),
 mPosition(0,0),
 mMouseLocked(false),
 mShouldLockMouse(false),
@@ -135,16 +133,6 @@ PlatformWindowSDL::~PlatformWindowSDL()
    // unlink ourselves from the window list...
    AssertFatal(mOwningManager, "PlatformWindowSDL::~PlatformWindowSDL - orphan window, cannot unlink!");
    mOwningManager->unlinkWindow(this);
-}
-
-GFXDevice * PlatformWindowSDL::getGFXDevice()
-{
-   return mDevice;
-}
-
-GFXWindowTarget * PlatformWindowSDL::getGFXTarget()
-{
-   return mTarget;
 }
 
 const GFXVideoMode & PlatformWindowSDL::getVideoMode()

@@ -22,6 +22,7 @@
 
 #include "gfx/vulkan/gfxVKStateBlock.h"
 #include "gfx/vulkan/gfxVKDevice.h"
+#include "gfx/vulkan/gfxVKWindowTarget.h"
 #include "core/crc.h"
 
 namespace DictHash
@@ -41,6 +42,7 @@ GFXVulkanStateBlock::GFXVulkanStateBlock(const GFXStateBlockDesc& desc)
    mCachedHash = desc.getHashValue();
 
    mDynamicStates.push_back(VK_DYNAMIC_STATE_VIEWPORT);
+   mDynamicStates.push_back(VK_DYNAMIC_STATE_SCISSOR);
    if (mDesc.stencilEnable) {
       mDynamicStates.push_back(VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE);
    }
@@ -48,24 +50,26 @@ GFXVulkanStateBlock::GFXVulkanStateBlock(const GFXStateBlockDesc& desc)
    mDynamicState.dynamicStateCount = mDynamicStates.size();
    mDynamicState.pDynamicStates = mDynamicStates.address();
 
-   // TODO: Probably a good idea to move this to the vertex buffer code when I implement it! ;)
-   mVertexInputState.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-   mVertexInputState.vertexAttributeDescriptionCount = 0;
-   mVertexInputState.pVertexBindingDescriptions = nullptr;
-   mVertexInputState.vertexBindingDescriptionCount = 0;
-   mVertexInputState.pVertexAttributeDescriptions = nullptr;
+   mInputAssemblyState.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+   mInputAssemblyState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+   mInputAssemblyState.primitiveRestartEnable = VK_FALSE;
 
    VkViewport viewport{};
+   VkRect2D scissor{};
    viewport.x = GFXVK->getViewport().point.x;
    viewport.y = GFXVK->getViewport().point.y;
    viewport.width = (F32)GFXVK->getViewport().extent.x;
    viewport.height = (F32)GFXVK->getViewport().extent.y;
    viewport.minDepth = 0.0f;
    viewport.maxDepth = 1.0f;
+   scissor.offset = { 0, 0 };
+   scissor.extent.width = (F32)GFXVK->getViewport().extent.x;
+   scissor.extent.height = (F32)GFXVK->getViewport().extent.y;
    mViewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
    mViewportState.viewportCount = 1;
    mViewportState.pViewports = &viewport;
-   mViewportState.scissorCount = 0; // Torque3D doesn't use scissors. Unsure if that's a planned feature or not.
+   mViewportState.scissorCount = 1; // Torque3D doesn't use scissors. Unsure if that's a planned feature or not.
+   mViewportState.pScissors = &scissor;
 
    mRasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
    mRasterizer.depthClampEnable = VK_FALSE; // TODO: Figure out whether shadow rendering needs this enabled!
@@ -83,19 +87,19 @@ GFXVulkanStateBlock::GFXVulkanStateBlock(const GFXStateBlockDesc& desc)
    mMultisampleState.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
    mColorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-   mColorBlendAttachment.blendEnable = VK_FALSE; // TODO: Implement later!
 
    mColorBlendState.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
    mColorBlendState.logicOpEnable = VK_FALSE;
    mColorBlendState.attachmentCount = 1;
    mColorBlendState.pAttachments = &mColorBlendAttachment;
 
-   GFXVK->getVKPipelineInterface()->mDynamicState = mDynamicState;
-   GFXVK->getVKPipelineInterface()->mViewportState = mViewportState;
-   GFXVK->getVKPipelineInterface()->mRasterizer = mRasterizer;
-   GFXVK->getVKPipelineInterface()->mMultisampleState = mMultisampleState;
-   GFXVK->getVKPipelineInterface()->mColorBlendAttachment = mColorBlendAttachment;
-   GFXVK->getVKPipelineInterface()->mColorBlendState = mColorBlendState;
+   GFXVK->getVKPipelineInterface().mDynamicState = &mDynamicState;
+   GFXVK->getVKPipelineInterface().mViewportState = &mViewportState;
+   GFXVK->getVKPipelineInterface().mInputAssemblyState = &mInputAssemblyState;
+   GFXVK->getVKPipelineInterface().mRasterizer = &mRasterizer;
+   GFXVK->getVKPipelineInterface().mMultisampleState = &mMultisampleState;
+   GFXVK->getVKPipelineInterface().mColorBlendAttachment = &mColorBlendAttachment;
+   GFXVK->getVKPipelineInterface().mColorBlendState = &mColorBlendState;
 
    static Map<GFXSamplerStateDesc, VkSampler> mSamplersMap;
 

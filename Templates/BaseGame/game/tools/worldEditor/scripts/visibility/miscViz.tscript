@@ -231,7 +231,7 @@ singleton shaderData( Viz_ColorBlindness )
    DXPixelShaderFile  = "./shaders/Viz_ColorblindnessP.hlsl";
 
    OGLVertexShaderFile = $Core::CommonShaderPath @ "/postFX/gl/postFxV.glsl";
-   OGLPixelShaderFile  = "./shaders/Viz_ColorblindnessP.glsl";
+   OGLPixelShaderFile  = "./shaders/dbgColorBlindnessVisualizeP.glsl";
    
    samplerNames[0] = "$backBuffer";
    

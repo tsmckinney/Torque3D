@@ -28,24 +28,38 @@
 //-----------------------------------------------------------------------------
 
 #include "gfx/gfxPrimitiveBuffer.h"
+#include "gfx/vulkan/gfxVKHelpers.h"
 
 class GFXVulkanPrimitiveBuffer : public GFXPrimitiveBuffer
 {
-private:
-   U16* temp;
 public:
+   GFXVulkanBuffer mVKIndexBuffer;
+   StrongRefPtr<GFXVulkanPrimitiveBuffer> mVolatileBuffer;
+   U32 mVolatileStart;
+   U32 mIndexStart;
+   U32 mIndexEnd;
+
+#ifdef TORQUE_DEBUG
+#define _PBGuardString "GFX_PRIMTIVE_BUFFER_GUARD_STRING"
+   U8* mDebugGuardBuffer;
+   U32 mLockedSize;
+#endif TORQUE_DEBUG
+
+   void* mLockedBuffer;
+   bool mLocked;
+   bool mIsFirstLock;
+
    GFXVulkanPrimitiveBuffer( GFXDevice *device, 
                            U32 indexCount, 
                            U32 primitiveCount, 
-                           GFXBufferType bufferType ) :
-      GFXPrimitiveBuffer(device, indexCount, primitiveCount, bufferType), temp( NULL ) {};
+                           GFXBufferType bufferType );
 
    void lock(U32 indexStart, U32 indexEnd, void **indexPtr) override; ///< locks this primitive buffer for writing into
    void unlock() override; ///< unlocks this primitive buffer.
-   void prepare() override { };  ///< prepares this primitive buffer for use on the device it was allocated on
+   void prepare() override;  ///< prepares this primitive buffer for use on the device it was allocated on
 
-   void zombify() override {}
-   void resurrect() override {}
+   void zombify() override;
+   void resurrect() override;
 };
 
 #endif

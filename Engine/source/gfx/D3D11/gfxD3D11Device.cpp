@@ -1584,7 +1584,7 @@ GFXVertexDecl* GFXD3D11Device::allocVertexDecl( const GFXVertexFormat *vertexFor
       SAFE_RELEASE(errorBlob);
    }
 
-   AssertFatal(code, "D3D11Device::allocVertexDecl - compiled vert shader code missing!");
+   AssertFatal(code, "GFXD3D11Device::allocVertexDecl - compiled vert shader code missing!");
 
    // Setup the declaration struct.
 

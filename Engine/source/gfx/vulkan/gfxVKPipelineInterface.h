@@ -30,6 +30,8 @@
 //-----------------------------------------------------------------------------
 
 #include "core/util/tVector.h"
+#include <vector>
+#include "gfx/vulkan/gfxVKHelpers.h"
 
 class GFXVulkanPipelineInterface
 {
@@ -38,20 +40,24 @@ public:
    ~GFXVulkanPipelineInterface();
 
    bool canGeneratePipeline();
-   void generatePipeline(VkPipeline mPipeline, VkPipelineLayout mPipelineLayout);
+   void generatePipeline(VkPipeline& mPipeline, VkPipelineLayout mPipelineLayout);
+   void destroyPipeline(VkPipeline& mPipeline, VkPipelineLayout& mPipelineLayout);
 
    Vector<VkDynamicState> mDynamicStates;
-   VkPipelineDynamicStateCreateInfo mDynamicState{};
-   VkPipelineVertexInputStateCreateInfo mVertexInputState{};
-   VkPipelineInputAssemblyStateCreateInfo mInputAssemblyState{};
-   VkPipelineViewportStateCreateInfo mViewportState{};
-   VkPipelineRasterizationStateCreateInfo mRasterizer{};
-   VkPipelineMultisampleStateCreateInfo mMultisampleState{};
-   VkPipelineDepthStencilStateCreateInfo mDepthStencilState{};
-   VkPipelineColorBlendAttachmentState mColorBlendAttachment{};
-   VkPipelineColorBlendStateCreateInfo mColorBlendState{};
+   VkPipelineDynamicStateCreateInfo* mDynamicState{};
+   std::vector< VkPipelineVertexInputStateCreateInfo*> mVertexInputStates{};
+   VkPipelineVertexInputStateCreateInfo* mActiveVertexInputState{};
+   VkPipelineInputAssemblyStateCreateInfo* mInputAssemblyState{};
+   VkPipelineViewportStateCreateInfo* mViewportState{};
+   VkPipelineRasterizationStateCreateInfo* mRasterizer{};
+   VkPipelineMultisampleStateCreateInfo* mMultisampleState{};
+   VkPipelineDepthStencilStateCreateInfo* mDepthStencilState{};
+   VkPipelineColorBlendAttachmentState* mColorBlendAttachment{};
+   VkPipelineColorBlendStateCreateInfo* mColorBlendState{};
    Vector<VkPipelineShaderStageCreateInfo> mShaderStages;
    Vector<VkRenderPass> mRenderPasses;
+
+   std::vector<VkVertexInputAttributeDescription> mAtttributeDescriptions{};
 };
 
 

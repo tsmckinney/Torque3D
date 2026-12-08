@@ -33,35 +33,50 @@ GFXVulkanPipelineInterface::~GFXVulkanPipelineInterface()
 
 bool GFXVulkanPipelineInterface::canGeneratePipeline()
 {
-   bool allDefined = mDynamicState.sType != NULL;
-   allDefined &= mVertexInputState.sType != NULL;
-   allDefined &= mInputAssemblyState.sType != NULL;
-   allDefined &= mViewportState.sType != NULL;
-   allDefined &= mRasterizer.sType != NULL;
-   allDefined &= mMultisampleState.sType != NULL;
-   allDefined &= mDepthStencilState.sType != NULL;
-   allDefined &= mColorBlendState.sType != NULL;
+   bool allDefined = mDynamicState->sType != NULL
+      && mActiveVertexInputState          != VK_NULL_HANDLE
+      && mInputAssemblyState->sType       != NULL
+      && mViewportState->sType            != NULL
+      && mRasterizer->sType               != NULL
+      && mMultisampleState->sType         != NULL
+      && mColorBlendState->sType          != NULL;
 
    return allDefined;
 }
 
-void GFXVulkanPipelineInterface::generatePipeline(VkPipeline mPipeline, VkPipelineLayout mPipelineLayout)
+void GFXVulkanPipelineInterface::generatePipeline(VkPipeline& mPipeline, VkPipelineLayout mPipelineLayout)
 {
+   VkPipelineDepthStencilStateCreateInfo* depthStencilState = mDepthStencilState == nullptr ? nullptr : mDepthStencilState;
    VkGraphicsPipelineCreateInfo pipelineCI{};
    pipelineCI.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
    pipelineCI.stageCount = mShaderStages.size();
    pipelineCI.pStages = mShaderStages.address();
-   pipelineCI.pVertexInputState = &mVertexInputState;
-   pipelineCI.pInputAssemblyState = &mInputAssemblyState;
-   pipelineCI.pViewportState = &mViewportState;
-   pipelineCI.pRasterizationState = &mRasterizer;
-   pipelineCI.pMultisampleState = &mMultisampleState;
-   pipelineCI.pDepthStencilState = &mDepthStencilState;
-   pipelineCI.pColorBlendState = &mColorBlendState;
-   pipelineCI.pDynamicState = &mDynamicState;
+   pipelineCI.pVertexInputState = mActiveVertexInputState;
+   pipelineCI.pInputAssemblyState = mInputAssemblyState;
+   pipelineCI.pViewportState = mViewportState;
+   pipelineCI.pRasterizationState = mRasterizer;
+   pipelineCI.pMultisampleState = mMultisampleState;
+   pipelineCI.pDepthStencilState = depthStencilState;
+   pipelineCI.pColorBlendState = mColorBlendState;
+   pipelineCI.pDynamicState = mDynamicState;
    pipelineCI.layout = mPipelineLayout;
    pipelineCI.renderPass = static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->mMainRenderPass;
    pipelineCI.subpass = 0;
-   AssertFatal(vkCreateGraphicsPipelines(GFXVK->getVKLogicalDevice(), GFXVK->getVKPipelineCache(), 1, &pipelineCI, nullptr, &mPipeline) == VK_SUCCESS,
-      "GFXVulkanPipelineInterface::generatePipeline - Failed to generate pipeline!");
+
+   // Current issues:
+   // - The uniform block is being referred to as a descriptor in at least one validation error, which doesn't fully make sense. 
+   // - Pipeline objects are often "desynchronized," which is currently causing validation errors with shader attributes being absent
+   //   from the vertex input state's attribute descriptions.
+   // - I still need to actually implement uniform buffers and descriptor sets, and that's also causing validation errors at the
+   //   moment.
+   // FIXME/TODO: All issues above. Heavy refactoring only "preferred" when necessary.
+   AssertFatal(vkCreateGraphicsPipelines(GFXVK->getVKLogicalDevice(), VK_NULL_HANDLE, 1, &pipelineCI, NULL, &mPipeline) == VK_SUCCESS,
+      "GFXVulkanPipelineInterface::generatePipeline() - Failed to generate pipeline!");
+}
+
+void GFXVulkanPipelineInterface::destroyPipeline(VkPipeline& mPipeline, VkPipelineLayout& mPipelineLayout)
+{
+   mAtttributeDescriptions.empty();
+   vkDestroyPipeline(GFXVK->getVKLogicalDevice(), mPipeline, nullptr);
+   vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), mPipelineLayout, nullptr);
 }

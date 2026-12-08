@@ -43,6 +43,7 @@
 #include "gfx/vulkan/gfxVKShader.h"
 #include "gfx/vulkan/gfxVKTextureArray.h"
 #include "gfx/vulkan/gfxVKTextureManager.h"
+#include "gfx/vulkan/gfxVKVertexBuffer.h"
 #include "gfx/bitmap/gBitmap.h"
 #include "core/util/safeDelete.h"
 #include "windowManager/platformWindow.h"
@@ -63,6 +64,11 @@ class GFXVulkanDevice : public GFXDevice
 public:
    GFXVulkanDevice(U32 adapterIndex);
    virtual ~GFXVulkanDevice();
+
+   // UBO map
+   typedef Map<String, GFXVulkanBuffer> DeviceBufferMap;
+   // grab device buffer.
+   GFXVulkanBuffer getDeviceBuffer(const GFXShaderConstDesc desc);
 
    static GFXDevice *createInstance( U32 adapterIndex );
 
@@ -181,7 +187,10 @@ public:
    bool beginSceneInternal() override;
    void endSceneInternal() override;
 
-   void drawPrimitive( GFXPrimitiveType primType, U32 vertexStart, U32 primitiveCount ) override { };
+   inline void GFXVulkanDevice::preDrawPrimitive();
+   inline void GFXVulkanDevice::postDrawPrimitive(U32 primitiveCount);
+
+   void drawPrimitive( GFXPrimitiveType primType, U32 vertexStart, U32 primitiveCount ) override;
    void drawIndexedPrimitive(  GFXPrimitiveType primType, 
                                        U32 startVertex, 
                                        U32 minIndex, 
@@ -189,7 +198,7 @@ public:
                                        U32 startIndex, 
                                        U32 primitiveCount ) override { };
 
-   void setClipRect( const RectI &rect ) override { };
+   void setClipRect( const RectI &rect ) override;
    const RectI &getClipRect() const override { return mClip; };
 
    void preDestroy() override { Parent::preDestroy(); };
@@ -211,12 +220,21 @@ public:
    VkPhysicalDevice getVKPhysicalDevice();
    VkSurfaceKHR getVKSurface() { return mVKSurface; }
    VmaAllocator getVKAllocator() { return mVMAllocator; }
-   GFXVulkanPipelineInterface* getVKPipelineInterface() { return &mPipelineInterface; }
+   GFXVulkanPipelineInterface& getVKPipelineInterface() { return mPipelineInterface; }
    VkPipelineCache getVKPipelineCache() { return mPipelineCache; }
+   VkCommandBuffer getVKActiveCommandBuffer() { return mCMDBuffers[mWriteToWhichFrame]; }
 
    VkQueue getVKQueue(GFXVulkanQueueType queueType);
 
+   DeviceBufferMap mDeviceBufferMap;
 
+   GFXVulkanVertexBuffer* findVBPool(const GFXVertexFormat* vertexFormat, U32 numVertsNeeded);
+   GFXVulkanVertexBuffer* createVBPool(const GFXVertexFormat* vertexFormat, U32 vertSize);
+   typedef StrongRefPtr<GFXVulkanVertexBuffer> RPGDVB;
+   Vector<RPGDVB> mVolatileVBList;
+
+   StrongRefPtr<GFXVulkanPrimitiveBuffer> mDynamicPB;
+   GFXVulkanPrimitiveBuffer* mCurrentPB;
 private:
    typedef GFXDevice Parent;
    RectI mClip;

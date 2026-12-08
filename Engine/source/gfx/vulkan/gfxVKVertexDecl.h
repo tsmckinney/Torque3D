@@ -25,8 +25,12 @@
 
 #include "platform/platform.h"
 #include <cstddef>
+#include <volk.h>
 
 //-----------------------------------------------------------------------------
+
+#include <vector>
+#include "gfx/vulkan/gfxVKHelpers.h"
 
 class GFXVertexFormat;
 class GFXVKDevice;
@@ -34,30 +38,37 @@ class GFXVKDevice;
 class GFXVulkanVertexDecl : public GFXVertexDecl
 {
 public:
-   GFXVulkanVertexDecl() : mFormat(NULL), mVertexAttribActiveMask(0) { std::fill_n(mVertexSize, 4, 0); }
+   GFXVulkanVertexDecl() : mFormat(NULL), mVertexAttribActiveMask(0)
+   {
+      std::fill_n(mVertexSize, 4, 0);
+   }
+
    void init(const GFXVertexFormat *format);
 
    void prepareVertexFormat() const;
    void prepareBuffer_old(U32 stream, S32 mBuffer, S32 mDivisor) const;
-   void updateActiveVertexAttrib(U32 lastActiveMask) const;
+   void updateActiveVertexAttrib(std::array<VkVertexInputAttributeDescription, Torque::VK_VertexAttrib_COUNT> attrs) const;
 
    struct TVkVertexAttribData
    {
       U32 stream;
       U32 attrIndex;
       U32 elementCount; // 1 - 4
-      U32 type; // GL_FLOAT...
+      VkFormat format; // VK_FORMAT_R32_SFLOAT for floats...
       bool normalized;
       size_t stride;
-      void* pointerFirst;
+      U32 pointerFirst;
    };
+
+   std::vector<VkVertexInputAttributeDescription> mVKVertexAttributes{};
+   VkVertexInputBindingDescription mVKVertexBinding{};
    
 protected:
    friend class GFXGLDevice;
    const GFXVertexFormat *mFormat;
    U32 mVertexSize[4];
    U32 mVertexAttribActiveMask;
-   Vector<TVkVertexAttribData> mVKVerticesFormat;
+   std::vector<TVkVertexAttribData> mVKVerticesFormat;
 
    void _initVerticesFormat(U32 stream);
    void _initVerticesFormat2();

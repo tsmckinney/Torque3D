@@ -42,7 +42,7 @@ layout (location = 1) out vec2 uv1;
 #define OUT_uv1 uv1
 layout (location = 2) out vec2 uv2;
 #define OUT_uv2 uv2
-layout (location = 2) out vec2 uv3;
+layout (location = 3) out vec2 uv3;
 #define OUT_uv3 uv3
 
 layout (location = 4) out vec2 uv4;

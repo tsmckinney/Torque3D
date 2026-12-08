@@ -169,7 +169,7 @@ void APIENTRY glDebugCallback(
     {
         Con::errorf("OPENGL [%s][%s][%s][%u]: %s",
             sevStr, srcStr, typeStr, id, message);
-        AssertFatal(false, "OpenGL HIGH severity error.");
+        AssertFatal(false, String::ToString("OpenGL HIGH severity error: %s", message));
     }
     else if (severity == GL_DEBUG_SEVERITY_MEDIUM)
     {
@@ -186,12 +186,15 @@ void APIENTRY glDebugCallback(
 void STDCALL glAmdDebugCallback(GLuint id, GLenum category, GLenum severity, GLsizei length,
     const GLchar* message, GLvoid* userParam)
 {
-    if (severity == GL_DEBUG_SEVERITY_HIGH)
-        Con::errorf("AMDOPENGL: %s", message);
-    else if (severity == GL_DEBUG_SEVERITY_MEDIUM)
-        Con::warnf("AMDOPENGL: %s", message);
-    else if (severity == GL_DEBUG_SEVERITY_LOW)
-        Con::printf("AMDOPENGL: %s", message);
+   if (severity == GL_DEBUG_SEVERITY_HIGH)
+   {
+      Con::errorf("AMDOPENGL: %s", message);
+      AssertFatal(false, String::ToString("AMD OpenGL HIGH severity error: %s", message));
+   }
+   else if (severity == GL_DEBUG_SEVERITY_MEDIUM)
+      Con::warnf("AMDOPENGL: %s", message);
+   else if (severity == GL_DEBUG_SEVERITY_LOW)
+      Con::printf("AMDOPENGL: %s", message);
 }
 
 void GFXGLDevice::initGLState()
@@ -990,11 +993,12 @@ void GFXGLDevice::setupGenericShaders( GenericShaderType type )
    if( mGenericShader[GSColor] == NULL )
    {
       ShaderData *shaderData;
-
+      //shader model 4.0 is enough for the generic shaders
+      const char* shaderModel = "4.0";
       shaderData = new ShaderData();
       shaderData->setField("OGLVertexShaderFile", ShaderGen::smCommonShaderPath + String("/fixedFunction/gl/colorV.glsl"));
       shaderData->setField("OGLPixelShaderFile", ShaderGen::smCommonShaderPath + String("/fixedFunction/gl/colorP.glsl"));
-      shaderData->setField("pixVersion", "2.0");
+      shaderData->setField("pixVersion", shaderModel);
       shaderData->registerObject();
       mGenericShader[GSColor] =  shaderData->getShader();
       mGenericShaderBuffer[GSColor] = mGenericShader[GSColor]->allocConstBuffer();
@@ -1005,7 +1009,7 @@ void GFXGLDevice::setupGenericShaders( GenericShaderType type )
       shaderData->setField("OGLVertexShaderFile", ShaderGen::smCommonShaderPath + String("/fixedFunction/gl/modColorTextureV.glsl"));
       shaderData->setField("OGLPixelShaderFile", ShaderGen::smCommonShaderPath + String("/fixedFunction/gl/modColorTextureP.glsl"));
       shaderData->setSamplerName("$diffuseMap", 0);
-      shaderData->setField("pixVersion", "2.0");
+      shaderData->setField("pixVersion", shaderModel);
       shaderData->registerObject();
       mGenericShader[GSModColorTexture] = shaderData->getShader();
       mGenericShaderBuffer[GSModColorTexture] = mGenericShader[GSModColorTexture]->allocConstBuffer();
@@ -1016,7 +1020,7 @@ void GFXGLDevice::setupGenericShaders( GenericShaderType type )
       shaderData->setField("OGLVertexShaderFile", ShaderGen::smCommonShaderPath + String("/fixedFunction/gl/addColorTextureV.glsl"));
       shaderData->setField("OGLPixelShaderFile", ShaderGen::smCommonShaderPath + String("/fixedFunction/gl/addColorTextureP.glsl"));
       shaderData->setSamplerName("$diffuseMap", 0);
-      shaderData->setField("pixVersion", "2.0");
+      shaderData->setField("pixVersion", shaderModel);
       shaderData->registerObject();
       mGenericShader[GSAddColorTexture] = shaderData->getShader();
       mGenericShaderBuffer[GSAddColorTexture] = mGenericShader[GSAddColorTexture]->allocConstBuffer();
@@ -1027,7 +1031,7 @@ void GFXGLDevice::setupGenericShaders( GenericShaderType type )
       shaderData->setField("OGLVertexShaderFile", ShaderGen::smCommonShaderPath + String("/fixedFunction/gl/textureV.glsl"));
       shaderData->setField("OGLPixelShaderFile", ShaderGen::smCommonShaderPath + String("/fixedFunction/gl/textureP.glsl"));
       shaderData->setSamplerName("$diffuseMap", 0);
-      shaderData->setField("pixVersion", "2.0");
+      shaderData->setField("pixVersion", shaderModel);
       shaderData->registerObject();
       mGenericShader[GSTexture] = shaderData->getShader();
       mGenericShaderBuffer[GSTexture] = mGenericShader[GSTexture]->allocConstBuffer();

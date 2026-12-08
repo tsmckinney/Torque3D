@@ -334,6 +334,7 @@ void DeferredBumpFeatGLSL::processPix( Vector<ShaderComponent*> &componentList,
                bumpMap->uniform = true;
                bumpMap->sampler = true;
                bumpMap->constNum = Var::getTexUnitNum();
+               bumpMap->location = Var::getTexUnitNum();
             }
 
             texCoord = getInTexCoord("detCoord", "vec2", componentList);
