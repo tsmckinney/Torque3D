@@ -26,7 +26,7 @@
 #include "platform/platform.h"
 #include "platform/platformVK.h"
 #include <volk.h>
-#include <vma/vk_mem_alloc.h>
+#include <vk_mem_alloc.h>
 //-----------------------------------------------------------------------------
 
 #include "core/util/tVector.h"
