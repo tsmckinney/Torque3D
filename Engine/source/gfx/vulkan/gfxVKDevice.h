@@ -187,8 +187,8 @@ public:
    bool beginSceneInternal() override;
    void endSceneInternal() override;
 
-   inline void GFXVulkanDevice::preDrawPrimitive();
-   inline void GFXVulkanDevice::postDrawPrimitive(U32 primitiveCount);
+   void preDrawPrimitive();
+   void postDrawPrimitive(U32 primitiveCount);
 
    void drawPrimitive( GFXPrimitiveType primType, U32 vertexStart, U32 primitiveCount ) override;
    void drawIndexedPrimitive(  GFXPrimitiveType primType, 
