@@ -27,6 +27,11 @@
 #include "gfx/gfxStateBlock.h"
 #include <volk.h>
 
+namespace DictHash
+{
+   U32 hash(const GFXSamplerStateDesc &data);
+}
+
 // It's worth noting that Vulkan does not automatically handle state in the background like OpenGL does.
 // Because of this, we will handle the pipeline state here ourselves.
 class GFXVulkanStateBlock : public GFXStateBlock
@@ -49,7 +54,7 @@ public:
    void resurrect() override;
 private:
    GFXStateBlockDesc mDesc;
-   U32 mCachedHash;
+   U32 mCachedHashValue;
 
    VkSampler mSamplerObjects[GFX_TEXTURE_STAGE_COUNT];
 

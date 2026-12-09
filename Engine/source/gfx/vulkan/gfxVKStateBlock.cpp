@@ -29,17 +29,17 @@ namespace DictHash
 {
    inline U32 hash(const GFXSamplerStateDesc& data)
    {
-      return CRC::calculateCRC(&data, sizeof(GFXSamplerStateDesc));
+      return CRC::calculateCRC(&data, sizeof(GFXSamplerStateDesc));;
    }
 }
 
-GFXVulkanStateBlock::GFXVulkanStateBlock(const GFXStateBlockDesc& desc)
+GFXVulkanStateBlock::GFXVulkanStateBlock(const GFXStateBlockDesc& desc) :
+   mDesc(desc),
+   mCachedHashValue(desc.getHashValue())
 {
    AssertFatal(GFXVK->getVKInstance(), "GFXVulkanStateBlock - Instance invalid!");
    AssertFatal(GFXVK->getVKPhysicalDevice(), "GFXVulkanStateBlock - Physical device invalid!");
    AssertFatal(GFXVK->getVKLogicalDevice(), "GFXVulkanStateBlock - Logical device invalid!");
-   mDesc = desc;
-   mCachedHash = desc.getHashValue();
 
    mDynamicStates.push_back(VK_DYNAMIC_STATE_VIEWPORT);
    mDynamicStates.push_back(VK_DYNAMIC_STATE_SCISSOR);
@@ -169,7 +169,7 @@ void GFXVulkanStateBlock::activate(GFXVulkanStateBlock* oldState)
 
 U32 GFXVulkanStateBlock::getHashValue() const
 {
-   return mCachedHash;
+   return mCachedHashValue;
 }
 
 const GFXStateBlockDesc& GFXVulkanStateBlock::getDesc() const
