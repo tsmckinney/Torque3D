@@ -33,8 +33,10 @@ layout (location = 0) out vec4 OUT_col;
 void main()
 {
    vec3 color = texture(inputTex, IN_uv0).rgb;
-   color.r = texture( colorCorrectionTex, color.r ).r;
-   color.g = texture( colorCorrectionTex, color.g ).g;
-   color.b = texture( colorCorrectionTex, color.b ).b;
-   OUT_col = vec4(color,1);
+
+   color.r = texture(colorCorrectionTex, color.r).r;
+   color.g = texture(colorCorrectionTex, color.g).g;
+   color.b = texture(colorCorrectionTex, color.b).b;
+
+   OUT_col = vec4(color, 1.0);
 }
