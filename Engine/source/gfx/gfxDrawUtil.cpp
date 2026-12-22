@@ -1889,3 +1889,33 @@ void GFXDrawUtil::drawTransform( const GFXStateBlockDesc &desc, const MatrixF &m
    mDevice->setupGenericShaders();
    mDevice->drawPrimitive( GFXLineList, 0, 3 );
 }
+
+bool GFXDrawUtil::managesShader(const GFXShader* shader)
+{
+   bool result = false;
+   bool rrResult = shader == mRoundRectangleShader;
+   bool cResult = shader == mCircleShader;
+   bool tlResult = shader == mThickLineShader;
+   if (mRoundRectangleShader == nullptr) {
+      ShaderData* rrShaderData;
+      bool objectFound = Sim::findObject("RoundedRectangleGUI", rrShaderData);
+      mRoundRectangleShader = objectFound ? rrShaderData->getShader() : NULL;
+      rrResult = objectFound ? shader == mRoundRectangleShader : false;
+   }
+   result = result == false ? rrResult : result || rrResult;
+   if (mCircleShader == nullptr) {
+      ShaderData* cShaderData;
+      bool objectFound = Sim::findObject("CircularGUI", cShaderData);
+      mCircleShader = objectFound ? cShaderData->getShader() : NULL;
+      cResult = objectFound ? shader == mCircleShader : false;
+   }
+   result = result == false ? cResult : result || cResult;
+   if (mThickLineShader == nullptr) {
+      ShaderData* tlShaderData;
+      bool objectFound = Sim::findObject("ThickLineGUI", tlShaderData);
+      mThickLineShader = objectFound ? tlShaderData->getShader() : NULL;
+      tlResult = objectFound ? shader == mThickLineShader : false;
+   }
+   result = result == false ? tlResult : result || tlResult;
+   return result;
+}

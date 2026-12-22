@@ -27,7 +27,7 @@
 
 const char* vendorIDToString(VkVendorId id)
 {
-   switch (id)
+   switch ((S64)id)
    {
    // Vendor IDs that don't have the "VK_" prefix (numerically represented) were sourced from https://pcisig.com/membership/member-companies.
    case 4130:

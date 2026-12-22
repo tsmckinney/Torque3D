@@ -43,7 +43,7 @@ public:
 #define _PBGuardString "GFX_PRIMTIVE_BUFFER_GUARD_STRING"
    U8* mDebugGuardBuffer;
    U32 mLockedSize;
-#endif TORQUE_DEBUG
+#endif //TORQUE_DEBUG
 
    void* mLockedBuffer;
    bool mLocked;
@@ -53,6 +53,7 @@ public:
                            U32 indexCount, 
                            U32 primitiveCount, 
                            GFXBufferType bufferType );
+   ~GFXVulkanPrimitiveBuffer();
 
    void lock(U32 indexStart, U32 indexEnd, void **indexPtr) override; ///< locks this primitive buffer for writing into
    void unlock() override; ///< unlocks this primitive buffer.

@@ -49,6 +49,7 @@ void GFXVulkanPipelineInterface::generatePipeline(VkPipeline& mPipeline, VkPipel
    VkPipelineDepthStencilStateCreateInfo* depthStencilState = mDepthStencilState == nullptr ? nullptr : mDepthStencilState;
    VkGraphicsPipelineCreateInfo pipelineCI{};
    pipelineCI.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+   pipelineCI.pNext = &mRenderingInfo;
    pipelineCI.stageCount = mShaderStages.size();
    pipelineCI.pStages = mShaderStages.address();
    pipelineCI.pVertexInputState = mActiveVertexInputState;
@@ -60,7 +61,7 @@ void GFXVulkanPipelineInterface::generatePipeline(VkPipeline& mPipeline, VkPipel
    pipelineCI.pColorBlendState = mColorBlendState;
    pipelineCI.pDynamicState = mDynamicState;
    pipelineCI.layout = mPipelineLayout;
-   pipelineCI.renderPass = static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->mMainRenderPass;
+   pipelineCI.renderPass = VK_NULL_HANDLE;
    pipelineCI.subpass = 0;
 
    // Current issues:
@@ -71,12 +72,11 @@ void GFXVulkanPipelineInterface::generatePipeline(VkPipeline& mPipeline, VkPipel
    //   moment.
    // FIXME/TODO: All issues above. Heavy refactoring only "preferred" when necessary.
    AssertFatal(vkCreateGraphicsPipelines(GFXVK->getVKLogicalDevice(), VK_NULL_HANDLE, 1, &pipelineCI, NULL, &mPipeline) == VK_SUCCESS,
-      "GFXVulkanPipelineInterface::generatePipeline() - Failed to generate pipeline!");
+      "GFXVulkanPipelineInterface::generatePipeline - Failed to generate a pipeline!");
 }
 
 void GFXVulkanPipelineInterface::destroyPipeline(VkPipeline& mPipeline, VkPipelineLayout& mPipelineLayout)
 {
-   mAtttributeDescriptions.empty();
    vkDestroyPipeline(GFXVK->getVKLogicalDevice(), mPipeline, nullptr);
    vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), mPipelineLayout, nullptr);
 }

@@ -55,7 +55,7 @@ public:
    VkPipelineColorBlendAttachmentState* mColorBlendAttachment{};
    VkPipelineColorBlendStateCreateInfo* mColorBlendState{};
    Vector<VkPipelineShaderStageCreateInfo> mShaderStages;
-   Vector<VkRenderPass> mRenderPasses;
+   VkPipelineRenderingCreateInfo mRenderingInfo{};
 
    std::vector<VkVertexInputAttributeDescription> mAtttributeDescriptions{};
 };

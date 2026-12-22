@@ -135,9 +135,9 @@ bool GFXVulkanDevice::checkValidationLayerSupport()
 GFXVulkanDevice::GFXVulkanDevice(U32 adapterIndex) :
    mAdapterIndex(adapterIndex)
 {
-   AssertFatal(volkInitialize() == VK_SUCCESS, "GFXVulkanDevice::GFXVulkanDevice() - Couldn't load Vulkan! Please make sure your graphics card supports it.");
+   AssertFatal(volkInitialize() == VK_SUCCESS, "GFXVulkanDevice - Couldn't load Vulkan! Please make sure your graphics card supports it.");
    U32 version = volkGetInstanceVersion();
-   Con::printf("Vulkan version %d.%d.%d initialized.\n",
+   Con::printf("Vulkan version %d.%d.%d loaded.\n",
       VK_VERSION_MAJOR(version),
       VK_VERSION_MINOR(version),
       VK_VERSION_PATCH(version));
@@ -157,64 +157,86 @@ GFXVulkanDevice::GFXVulkanDevice(U32 adapterIndex) :
    mVMAllocator = VK_NULL_HANDLE;
    mPipelineCache = VK_NULL_HANDLE;
    mCMDPool = VK_NULL_HANDLE;
+   mDeviceBufferMap.clear();
 
    mValidationLayers.push_back("VK_LAYER_KHRONOS_validation");
    if (mEnableValidationLayers)
    {
       AssertFatal(checkValidationLayerSupport(),
-         "GFXVulkanDevice::GFXVulkanDevice() - Vulkan validation layers were requested, but not available.");
+         "GFXVulkanDevice - Vulkan validation layers were requested, but not available.");
    }
    mCurrentPB = NULL;
    mDynamicPB = NULL;
 
    mWriteToWhichFrame = 0;
+   GFXDevice::getDeviceEventSignal().notify(this, &GFXVulkanDevice::_handleGFXEvent);
 }
 
 GFXVulkanDevice::~GFXVulkanDevice()
 {
+   GFXDevice::getDeviceEventSignal().remove(this, &GFXVulkanDevice::_handleGFXEvent);
    vkDeviceWaitIdle(mVKDevice);
-   if (mEnableValidationLayers)
+
+   for (U32 i = 0; i < GS_COUNT; i++)
    {
-      DestroyDebugUtilsMessengerEXT(mInstance, mDebugMessenger, nullptr);
+      S32 shaderIndex = -1;
+      for (U32 j = 0; j < mShaders.size(); j++)
+      {
+         if (mShaders[j] == mGenericShader[i].getPointer())
+         {
+            shaderIndex = j;
+         }
+      }
+      if (shaderIndex != -1)
+      {
+         mShaders.erase(std::next(mShaders.begin(), shaderIndex));
+      }
+      if (mGenericShader[i].getPointer() != nullptr)
+      {
+         mGenericShader[i]->zombify();
+      }
+   }
+
+   // Free device buffers
+   DeviceBufferMap::Iterator bufferIter = mDeviceBufferMap.begin();
+   while (!mDeviceBufferMap.isEmpty())
+   {
+      if (bufferIter->value.buffer != VK_NULL_HANDLE && bufferIter->key != nullptr)
+      {
+         //Con::printf("<Insert destruction of unform buffer %x here>", *bufferIter);
+         vmaDestroyBuffer(getVKAllocator(), bufferIter->value.buffer, bufferIter->value.allocation);
+      }
+      mDeviceBufferMap.erase(mDeviceBufferMap.begin());
+      bufferIter = mDeviceBufferMap.begin();
+   }
+
+   if (mCurrentPB != nullptr)
+   {
+      //Con::printf("Destroyed primitive buffer: %s", mCurrentPB->mVKIndexBuffer.allocInfo.pName);
+      vmaDestroyBuffer(mVMAllocator, mCurrentPB->mVKIndexBuffer.buffer, mCurrentPB->mVKIndexBuffer.allocation);
    }
 
    for (U32 i = 0; i < mVolatileVBList.size(); i++)
    {
-      vmaDestroyBuffer(mVMAllocator, mVolatileVBList[i]->mVKVolatileBuffer.buffer, mVolatileVBList[i]->mVKVolatileBuffer.allocation);
-      mVolatileVBList[i] = NULL;
+      if (mVolatileVBList[i].getPointer()->mVKVolatileBuffer.buffer != VK_NULL_HANDLE)
+      {
+         vmaDestroyBuffer(getVKAllocator(), mVolatileVBList[i].getPointer()->mVKVolatileBuffer.buffer, mVolatileVBList[i].getPointer()->mVKVolatileBuffer.allocation);
+      }
    }
+
    mVolatileVBList.setSize(0);
-   mDynamicPB = NULL;
+   mDynamicPB = nullptr;
 
-   mCurrentRT = NULL;
+   mCurrentRT = nullptr;
 
-   // Free device buffers
-   DeviceBufferMap::Iterator bufferIter = mDeviceBufferMap.begin();
-   for (; bufferIter != mDeviceBufferMap.end(); ++bufferIter)
-      vmaDestroyBuffer(getVKAllocator(), bufferIter->value.buffer, bufferIter->value.allocation);
-
-   VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo{};
-   surfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
-   surfaceInfo.surface = GFXVK->getVKSurface();
-   VkSurfaceCapabilities2KHR surfaceCaps{};
-   surfaceCaps.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR;
-   AssertFatal(vkGetPhysicalDeviceSurfaceCapabilities2KHR(GFXVK->getVKPhysicalDevice(), &surfaceInfo, &surfaceCaps) == VK_SUCCESS,
-      "GFXVulkanWindowTarget::createSwapChain() - Failed to get the surface capabilities of your graphics card! Please make sure it supports the VK_KHR_surface extension for your operating system.");
-
-   for (U32 i = 0; i < surfaceCaps.surfaceCapabilities.minImageCount; i++)
+   for (U32 i = 0; i < mMaxSwapImages; i++)
    {
       vkDestroySemaphore(mVKDevice, mImagesAvailableS[i], nullptr);
       vkDestroySemaphore(mVKDevice, mRendersFinishedS[i], nullptr);
       vkDestroyFence(mVKDevice, mFramesInFlightF[i], nullptr);
    }
 
-   vkDestroyCommandPool(mVKDevice, mCMDPool, nullptr);
-   vkDestroySurfaceKHR(mInstance, mVKSurface, nullptr);
-   vkDestroyDevice(mVKDevice, nullptr);
-   vkDestroyInstance(mInstance, nullptr);
-   vmaDestroyAllocator(mVMAllocator);
-   PlatformVK::shutdown();
-   if( mTextureManager )
+   if (mTextureManager)
    {
       mTextureManager->zombify();
       mTextureManager->kill();
@@ -222,6 +244,18 @@ GFXVulkanDevice::~GFXVulkanDevice()
    if (mCardProfiler)
       SAFE_DELETE(mCardProfiler);
    SAFE_DELETE(gScreenShot);
+
+   vkDestroyCommandPool(mVKDevice, mCMDPool, nullptr);
+   vkDestroySurfaceKHR(mInstance, mVKSurface, nullptr);
+   vmaDestroyAllocator(mVMAllocator);
+   vkDestroyDevice(mVKDevice, nullptr);
+   if (mEnableValidationLayers)
+   {
+      DestroyDebugUtilsMessengerEXT(mInstance, mDebugMessenger, nullptr);
+   }
+   vkDestroyInstance(mInstance, nullptr);
+   mInstance = nullptr;
+   PlatformVK::shutdown();
    volkFinalize();
 }
 
@@ -234,7 +268,7 @@ GFXVulkanBuffer GFXVulkanDevice::getDeviceBuffer(const GFXShaderConstDesc desc)
       return mDeviceBufferMap[name];
    }
 
-   VkDeviceSize uboSize{ desc.size };
+   VkDeviceSize uboSize{ desc.size * sizeof(U16) };
    VkBufferCreateInfo uboCI{};
    uboCI.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
    uboCI.size = uboSize;
@@ -243,13 +277,20 @@ GFXVulkanBuffer GFXVulkanDevice::getDeviceBuffer(const GFXShaderConstDesc desc)
    VmaAllocationCreateInfo uboAllocCI{};
    uboAllocCI.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
    uboAllocCI.usage = VMA_MEMORY_USAGE_AUTO;
-   AssertFatal(vmaCreateBuffer(getVKAllocator(), &uboCI, &uboAllocCI, &mDeviceBufferMap[name].buffer, &mDeviceBufferMap[name].allocation, &mDeviceBufferMap[name].allocInfo), "GFXVulkanDevice::getDeviceBuffer() - Could not create a uniform buffer!");
+
+   GFXVulkanBuffer buffer;
+   AssertFatal(vmaCreateBuffer(getVKAllocator(), &uboCI, &uboAllocCI, &buffer.buffer, &buffer.allocation, &buffer.allocInfo) == VK_SUCCESS, "GFXVulkanDevice::getDeviceBuffer() - Could not create a uniform buffer!");
+   vmaSetAllocationName(GFXVK->getVKAllocator(), buffer.allocation, String::ToString("Device buffer %x", buffer).c_str());
+   vmaGetAllocationInfo(GFXVK->getVKAllocator(), buffer.allocation, &buffer.allocInfo);
+   //Con::printf("Created device buffer: %s", buffer.allocInfo.pName);
+   mDeviceBufferMap.insert(name, buffer);
 
    return mDeviceBufferMap[name];
 }
 
 void GFXVulkanDevice::enterDebugEvent(ColorI color, const char* name)
 {
+   
 }
 void GFXVulkanDevice::leaveDebugEvent()
 {
@@ -315,6 +356,9 @@ GFXVertexBuffer *GFXVulkanDevice::allocVertexBuffer( U32 numVerts,
 
       AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &bufferCI, &vBufferAllocCI, &vertexBuffer->mVKVolatileBuffer.buffer, &vertexBuffer->mVKVolatileBuffer.allocation, &vertexBuffer->mVKVolatileBuffer.allocInfo) == VK_SUCCESS,
          "GFXVulkanDevice::createVBPool() - Failed to allocate dynamic vertex buffer!");
+      vmaSetAllocationName(GFXVK->getVKAllocator(), vertexBuffer->mVKVolatileBuffer.allocation, String::ToString("Vertex buffer %x (allocated)", vertexBuffer).c_str());
+      vmaGetAllocationInfo(GFXVK->getVKAllocator(), vertexBuffer->mVKVolatileBuffer.allocation, &vertexBuffer->mVKVolatileBuffer.allocInfo);
+      //Con::printf("Created vertex buffer: %s", vertexBuffer->mVKVolatileBuffer.allocInfo.pName);
    }
 
    vertexBuffer->mNumVerts = numVerts;
@@ -362,6 +406,9 @@ GFXPrimitiveBuffer *GFXVulkanDevice::allocPrimitiveBuffer( U32 numIndices,
 
       AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &bufferCI, &vBufferAllocCI, &primitiveBuffer->mVKIndexBuffer.buffer, &primitiveBuffer->mVKIndexBuffer.allocation, &primitiveBuffer->mVKIndexBuffer.allocInfo) == VK_SUCCESS,
          "GFXVulkanDevice::createVBPool() - Failed to allocate dynamic index buffer!");
+      vmaSetAllocationName(GFXVK->getVKAllocator(), primitiveBuffer->mVKIndexBuffer.allocation, String::ToString("Primitive buffer %x (allocated)", primitiveBuffer).c_str());
+      vmaGetAllocationInfo(GFXVK->getVKAllocator(), primitiveBuffer->mVKIndexBuffer.allocation, &primitiveBuffer->mVKIndexBuffer.allocInfo);
+      //Con::printf("Created primitive buffer: %s", primitiveBuffer->mVKIndexBuffer.allocInfo.pName);
    }
 
    if (data)
@@ -421,9 +468,86 @@ GFXWindowTarget* GFXVulkanDevice::allocWindowTarget(PlatformWindow* window)
    if (!mInitialized) {
       init(window->getVideoMode(), window);
       target->createSwapChain();
-      target->setupRenderPassAndFramebuffer();
    }
    return target;
+}
+
+void GFXVulkanDevice::_updateRenderTargets()
+{
+   if (mRTDirty || mCurrentRT->isPendingState())
+   {
+      if (mRTDeactivate)
+      {
+         mRTDeactivate->deactivate();
+         mRTDeactivate = NULL;
+      }
+
+      // NOTE: The render target changes is not really accurate
+      // as the GFXTextureTarget supports MRT internally.  So when
+      // we activate a GFXTarget it could result in multiple calls
+      // to SetRenderTarget on the actual device.
+      mDeviceStatistics.mRenderTargetChanges++;
+
+      /*GFXVulkanTextureTarget* tex = dynamic_cast<GFXVulkanTextureTarget*>(mCurrentRT.getPointer());
+      if (tex)
+      {
+         tex->applyState();
+         tex->makeActive();
+      }
+      else
+      {*/
+         GFXVulkanWindowTarget* win = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer());
+         AssertFatal(win != NULL,
+            "GFXVulkanDevice::_updateRenderTargets() - Invalid target subclass passed!");
+         vkDeviceWaitIdle(GFXVK->getVKLogicalDevice());
+         win->resetSwapchain();
+         //win->makeActive();
+
+         /*if (win->mContext != static_cast<GFXVulkanDevice*>(GFX)->mContext)
+         {*/
+            mRTDirty = false;
+            GFX->updateStates(true);/*
+         }
+      }*/
+
+      mRTDirty = false;
+   }
+
+   if (mViewportDirty)
+   {
+      VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo{};
+      surfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
+      surfaceInfo.surface = GFXVK->getVKSurface();
+      VkSurfaceCapabilities2KHR surfaceCaps{};
+      surfaceCaps.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR;
+      AssertFatal(vkGetPhysicalDeviceSurfaceCapabilities2KHR(GFXVK->getVKPhysicalDevice(), &surfaceInfo, &surfaceCaps) == VK_SUCCESS,
+         "GFXVulkanWindowTarget::createSwapChain() - Failed to get the surface capabilities of your graphics card! Please make sure it supports the VK_KHR_surface extension for your operating system.");
+
+      mViewport.point.x = 0;
+      mViewport.point.y = 0;
+      mViewport.extent.x = surfaceCaps.surfaceCapabilities.currentExtent.width;
+      mViewport.extent.y = surfaceCaps.surfaceCapabilities.currentExtent.height;
+      //glViewport(mViewport.point.x, mViewport.point.y, mViewport.extent.x, mViewport.extent.y);
+      mViewportDirty = false;
+   }
+   if (mCanCurrentlyRender)
+   {
+      VkViewport viewport{};
+
+      viewport.x = mViewport.point.x;
+      viewport.y = mViewport.point.y;
+      viewport.width = (F32)mViewport.extent.x;
+      viewport.height = (F32)mViewport.extent.y;
+      viewport.minDepth = 0.0f;
+      viewport.maxDepth = 1.0f;
+      GFXVulkanWindowTarget* win = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer());
+
+      VkRect2D scissor{};
+      scissor.extent = win->mSwapchain.mExtent;
+
+      vkCmdSetViewport(GFXVK->getVKActiveCommandBuffer(), 0, 1, &viewport);
+      vkCmdSetScissor(GFXVK->getVKActiveCommandBuffer(), 0, 1, &scissor);
+   }
 }
 
 void GFXVulkanDevice::setupGenericShaders(GenericShaderType type)
@@ -441,6 +565,7 @@ void GFXVulkanDevice::setupGenericShaders(GenericShaderType type)
       shaderData->setField("pixVersion", shaderModel);
       shaderData->registerObject();
       mGenericShader[GSColor] = shaderData->getShader();
+      mShaders.push_back(mGenericShader[GSColor]);
       mGenericShaderBuffer[GSColor] = mGenericShader[GSColor]->allocConstBuffer();
       mModelViewProjSC[GSColor] = mGenericShader[GSColor]->getShaderConstHandle("$modelView");
       Sim::getRootGroup()->addObject(shaderData);
@@ -452,6 +577,7 @@ void GFXVulkanDevice::setupGenericShaders(GenericShaderType type)
       shaderData->setField("pixVersion", shaderModel);
       shaderData->registerObject();
       mGenericShader[GSModColorTexture] = shaderData->getShader();
+      mShaders.push_back(mGenericShader[GSModColorTexture]);
       mGenericShaderBuffer[GSModColorTexture] = mGenericShader[GSModColorTexture]->allocConstBuffer();
       mModelViewProjSC[GSModColorTexture] = mGenericShader[GSModColorTexture]->getShaderConstHandle("$modelView");
       Sim::getRootGroup()->addObject(shaderData);
@@ -463,6 +589,7 @@ void GFXVulkanDevice::setupGenericShaders(GenericShaderType type)
       shaderData->setField("pixVersion", shaderModel);
       shaderData->registerObject();
       mGenericShader[GSAddColorTexture] = shaderData->getShader();
+      mShaders.push_back(mGenericShader[GSAddColorTexture]);
       mGenericShaderBuffer[GSAddColorTexture] = mGenericShader[GSAddColorTexture]->allocConstBuffer();
       mModelViewProjSC[GSAddColorTexture] = mGenericShader[GSAddColorTexture]->getShaderConstHandle("$modelView");
       Sim::getRootGroup()->addObject(shaderData);
@@ -474,9 +601,14 @@ void GFXVulkanDevice::setupGenericShaders(GenericShaderType type)
       shaderData->setField("pixVersion", shaderModel);
       shaderData->registerObject();
       mGenericShader[GSTexture] = shaderData->getShader();
+      mShaders.push_back(mGenericShader[GSTexture]);
       mGenericShaderBuffer[GSTexture] = mGenericShader[GSTexture]->allocConstBuffer();
       mModelViewProjSC[GSTexture] = mGenericShader[GSTexture]->getShaderConstHandle("$modelView");
       Sim::getRootGroup()->addObject(shaderData);
+
+      //Force an update
+      mViewportDirty = true;
+      _updateRenderTargets();
    }
 
    MatrixF tempMatrix = mProjectionMatrix * mViewMatrix * mWorldMatrix[mWorldStackSize];
@@ -495,10 +627,34 @@ void GFXVulkanDevice::setShader(GFXShader* shader, bool force)
 {
    if (mCurrentShader == shader && !force)
       return;
+   if (!mCanCurrentlyRender)
+      delete mCurrentShader;
    if (shader) {
       GFXVulkanShader* vkShader = static_cast<GFXVulkanShader*>(shader);
-      vkShader->useProgram();
-      mCurrentShader = vkShader;
+      S32 shaderIndex = -1;
+      for (U32 j = 0; j < mShaders.size(); j++)
+      {
+         if (mShaders[j] == vkShader)
+         {
+            shaderIndex = j;
+         }
+      }
+      bool isManaged = false;
+      if (mDrawer)
+      {
+         GFXDrawUtil* drawUtil = GFX->getDrawUtil();
+         isManaged = drawUtil->managesShader(shader);
+      }
+      if (shaderIndex == -1 && !isManaged)
+      {
+         vkShader->useProgram();
+         mShaders.push_back(vkShader);
+         mCurrentShader = mShaders[mShaders.size()-1];
+      }
+      else {
+         vkShader->useProgram();
+         mCurrentShader = mShaders[shaderIndex];
+      }
    }
    else {
       setupGenericShaders();
@@ -510,7 +666,7 @@ void GFXVulkanDevice::setShaderConstBufferInternal(GFXShaderConstBuffer* buffer)
    {
       PROFILE_SCOPE(GFXVulkanDevice_setShaderConstBufferInternal);
       AssertFatal(static_cast<GFXVulkanShaderConstBuffer*>(buffer),
-         "GFXVulkanDevice::setShaderConstBufferInterval() - Incorrect shader const buffer type for this device!");
+         "GFXVulkanDevice::setShaderConstBufferInterval - Incorrect shader const buffer type for this device!");
       GFXVulkanShaderConstBuffer* vkBuffer = static_cast<GFXVulkanShaderConstBuffer*>(buffer);
 
       vkBuffer->activate(mCurrentConstBuffer);
@@ -518,8 +674,55 @@ void GFXVulkanDevice::setShaderConstBufferInternal(GFXShaderConstBuffer* buffer)
    }
    else
    {
+      mCurrentConstBuffer->~GFXVulkanShaderConstBuffer();
       mCurrentConstBuffer = NULL;
    }
+}
+
+void GFXVulkanDevice::clear(U32 flags, const LinearColorF& color, F32 z, U32 stencil)
+{
+   // Make sure we have flushed our render target state.
+   _updateRenderTargets();
+   vkCmdEndRendering(getVKActiveCommandBuffer());
+
+   VkClearColorValue clearColor = { color.red, color.green, color.blue, color.alpha };
+
+   VkImageSubresourceRange imageRange{};
+   imageRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+   imageRange.baseMipLevel = 0;
+   imageRange.baseArrayLayer = 0;
+   imageRange.layerCount = 1;
+   imageRange.levelCount = 1;
+
+   VkRenderingAttachmentInfo colorAttachment{};
+   colorAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+   colorAttachment.imageView = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mSwapImageViews[mImageIndex];
+   colorAttachment.imageLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+   colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+   colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+   if (flags & GFXClearTarget)
+   {
+      colorAttachment.clearValue.color = clearColor;
+   }
+
+   VkRenderingAttachmentInfo depthAttachment{};
+   depthAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+   depthAttachment.imageView = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mDepthView;
+   depthAttachment.imageLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+   depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+   depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+   if (flags & GFXClearZBuffer || flags & GFXClearStencil) {
+      depthAttachment.clearValue.depthStencil = { z, stencil };
+   }
+
+   VkRenderingInfo renderingInfo{};
+   renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+   renderingInfo.renderArea.extent = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mExtent;
+   renderingInfo.layerCount = 1;
+   renderingInfo.colorAttachmentCount = 1;
+   renderingInfo.pColorAttachments = &colorAttachment;
+   renderingInfo.pDepthAttachment = &depthAttachment;
+   vkCmdBeginRendering(getVKActiveCommandBuffer(), &renderingInfo);
 }
 
 void GFXVulkanDevice::init( const GFXVideoMode &mode, PlatformWindow *window )
@@ -558,12 +761,12 @@ void GFXVulkanDevice::init( const GFXVideoMode &mode, PlatformWindow *window )
    }
 
    AssertFatal(vkCreateInstance(&createInfo, NULL, &mInstance) == VK_SUCCESS,
-      "GFXVulkanDevice::init() - Failed to create Vulkan instance!");
+      "GFXVulkanDevice::init - Failed to create Vulkan instance!");
       
    volkLoadInstance(mInstance);
 
    AssertFatal(PlatformVK::createSurfaceVK(window, mInstance, &mVKSurface),
-      "GFXVulkanDevice::init() - Failed to create Vulkan surface!");
+      "GFXVulkanDevice::init - Failed to create Vulkan surface!");
    mClip.set(0, 0, 800, 800);
    mTextureManager = new GFXVulkanTextureManager();
    gScreenShot = new ScreenShot();
@@ -603,12 +806,14 @@ void GFXVulkanDevice::init( const GFXVideoMode &mode, PlatformWindow *window )
    logDevExts.push_back(VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME);
    logDevExts.push_back(VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME);
 
-   VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT demoteToHelperFeatures{};
-   demoteToHelperFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES;
-   demoteToHelperFeatures.shaderDemoteToHelperInvocation = VK_TRUE;
+   VkPhysicalDeviceVulkan13Features vk13feats{};
+   vk13feats.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+   vk13feats.synchronization2 = VK_TRUE;
+   vk13feats.dynamicRendering = VK_TRUE;
+   vk13feats.shaderDemoteToHelperInvocation = VK_TRUE;
 
    VkDeviceCreateInfo logicalDeviceCreateInfo{};
-   logicalDeviceCreateInfo.pNext = &demoteToHelperFeatures;
+   logicalDeviceCreateInfo.pNext = &vk13feats;
    logicalDeviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
    logicalDeviceCreateInfo.pQueueCreateInfos = queueCreateInfos.address();
    logicalDeviceCreateInfo.queueCreateInfoCount = static_cast<U32>(queueCreateInfos.size());
@@ -617,7 +822,7 @@ void GFXVulkanDevice::init( const GFXVideoMode &mode, PlatformWindow *window )
    logicalDeviceCreateInfo.ppEnabledExtensionNames = logDevExts.address();
 
    AssertFatal(vkCreateDevice(vkCardProfiler->mPhysicalDevice, &logicalDeviceCreateInfo, NULL, &mVKDevice) == VK_SUCCESS,
-      "GFXVulkanDevice::init() - Failed to create Vulkan logical device!");
+      "GFXVulkanDevice::init - Failed to create Vulkan logical device!");
 
    volkLoadDevice(mVKDevice);
 
@@ -643,7 +848,7 @@ void GFXVulkanDevice::init( const GFXVideoMode &mode, PlatformWindow *window )
    commandPoolCI.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
    commandPoolCI.queueFamilyIndex = queueFamilies.mGraphicsFamily.mIndex;
    AssertFatal(vkCreateCommandPool(mVKDevice, &commandPoolCI, nullptr, &mCMDPool) == VK_SUCCESS,
-      "GFXVulkanDevice::init() - Failed to create Vulkan command pool!");
+      "GFXVulkanDevice::init - Failed to create Vulkan command pool!");
 
    VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo{};
    surfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
@@ -651,19 +856,20 @@ void GFXVulkanDevice::init( const GFXVideoMode &mode, PlatformWindow *window )
    VkSurfaceCapabilities2KHR surfaceCaps{};
    surfaceCaps.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR;
    AssertFatal(vkGetPhysicalDeviceSurfaceCapabilities2KHR(GFXVK->getVKPhysicalDevice(), &surfaceInfo, &surfaceCaps) == VK_SUCCESS,
-      "GFXVulkanWindowTarget::createSwapChain() - Failed to get the surface capabilities of your graphics card! Please make sure it supports the VK_KHR_surface extension for your operating system.");
-   mCMDBuffers.setSize(surfaceCaps.surfaceCapabilities.minImageCount);
+      "GFXVulkanDevice::init - Failed to get the surface capabilities of your graphics card! Please make sure it supports the VK_KHR_surface extension for your operating system.");
+   mMaxSwapImages = surfaceCaps.surfaceCapabilities.minImageCount >= 3 ? surfaceCaps.surfaceCapabilities.minImageCount : 3;
+   mCMDBuffers.setSize(mMaxSwapImages);
 
    VkCommandBufferAllocateInfo commandBufferAI{};
    commandBufferAI.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
    commandBufferAI.commandPool = mCMDPool;
-   commandBufferAI.commandBufferCount = surfaceCaps.surfaceCapabilities.minImageCount;
+   commandBufferAI.commandBufferCount = mMaxSwapImages;
    AssertFatal(vkAllocateCommandBuffers(mVKDevice, &commandBufferAI, mCMDBuffers.address()) == VK_SUCCESS,
-      "GFXVulkanDevice::init() - Failed to allocate Vulkan command buffers!");
+      "GFXVulkanDevice::init - Failed to allocate Vulkan command buffers!");
 
-   mImagesAvailableS.setSize(surfaceCaps.surfaceCapabilities.minImageCount);
-   mRendersFinishedS.setSize(surfaceCaps.surfaceCapabilities.minImageCount);
-   mFramesInFlightF.setSize(surfaceCaps.surfaceCapabilities.minImageCount);
+   mImagesAvailableS.setSize(mMaxSwapImages);
+   mRendersFinishedS.setSize(mMaxSwapImages);
+   mFramesInFlightF.setSize(mMaxSwapImages);
 
    VkSemaphoreCreateInfo semaphoreCI{};
    semaphoreCI.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -671,17 +877,17 @@ void GFXVulkanDevice::init( const GFXVideoMode &mode, PlatformWindow *window )
    VkFenceCreateInfo fenceCI{};
    fenceCI.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
    fenceCI.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-   for (U32 i = 0; i < surfaceCaps.surfaceCapabilities.minImageCount; i++)
+   for (U32 i = 0; i < mMaxSwapImages; i++)
    {
       AssertFatal(vkCreateSemaphore(mVKDevice, &semaphoreCI, nullptr, &mImagesAvailableS[i]) == VK_SUCCESS,
-         "GFXVulkanDevice::init() - Failed to create one of the semaphores requested for determining image availability!");
+         "GFXVulkanDevice::init - Failed to create one of the semaphores requested for determining image availability!");
       AssertFatal(vkCreateSemaphore(mVKDevice, &semaphoreCI, nullptr, &mRendersFinishedS[i]) == VK_SUCCESS,
-         "GFXVulkanDevice::init() - Failed to create one of the semaphores requested for determining when renders are finished!");
+         "GFXVulkanDevice::init - Failed to create one of the semaphores requested for determining when renders are finished!");
       AssertFatal(vkCreateFence(mVKDevice, &fenceCI, nullptr, &mFramesInFlightF[i]) == VK_SUCCESS,
-         "GFXVulkanDevice::init() - Failed to create one of the fences requested for determining when to render to a frame!");
+         "GFXVulkanDevice::init - Failed to create one of the fences requested for determining when to render to a frame!");
    }
 
-   mWriteToWhichFrame = (mFrameTime->getElapsedMs()) % surfaceCaps.surfaceCapabilities.minImageCount;
+   mWriteToWhichFrame = 0;
 
    if (mDynamicPB == NULL)
       mDynamicPB = new GFXVulkanPrimitiveBuffer(this, 0, 0, GFXBufferTypeDynamic);
@@ -698,7 +904,10 @@ void GFXVulkanDevice::init( const GFXVideoMode &mode, PlatformWindow *window )
    iBufferAllocCI.usage = VMA_MEMORY_USAGE_AUTO;
 
    AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &bufferCI, &iBufferAllocCI, &mDynamicPB->mVKIndexBuffer.buffer, &mDynamicPB->mVKIndexBuffer.allocation, &mDynamicPB->mVKIndexBuffer.allocInfo) == VK_SUCCESS,
-      "GFXVulkanDevice::init() - Failed to allocate dynamic index buffer!");
+      "GFXVulkanDevice::init - Failed to allocate a dynamic index buffer!");
+   vmaSetAllocationName(GFXVK->getVKAllocator(), mDynamicPB->mVKIndexBuffer.allocation, String::ToString("Primitive buffer %x (startup)", mDynamicPB).c_str());
+   vmaGetAllocationInfo(GFXVK->getVKAllocator(), mDynamicPB->mVKIndexBuffer.allocation, &mDynamicPB->mVKIndexBuffer.allocInfo);
+   //Con::printf("Created primitive buffer: %s", mDynamicPB->mVKIndexBuffer.allocInfo.pName);
 
    mInitialized = true;
    deviceInited();
@@ -709,9 +918,13 @@ GFXStateBlockRef GFXVulkanDevice::createStateBlockInternal(const GFXStateBlockDe
    return new GFXVulkanStateBlock(desc);
 }
 
+void GFXVulkanDevice::setTextureInternal(U32 textureUnit, const GFXTextureObject* texture)
+{
+}
+
 void GFXVulkanDevice::setClipRect(const RectI& rect)
 {
-   AssertFatal(mCurrentRT.isValid(), "GFXGLDevice::setClipRect - must have a render target set to do any rendering operations!");
+   AssertFatal(mCurrentRT.isValid(), "GFXVulkanDevice::setClipRect - A render target must be set in order to do any rendering operations!");
 
    // Clip the rect against the renderable size.
    Point2I size = mCurrentRT->getSize();
@@ -788,8 +1001,7 @@ GFXVulkanVertexBuffer* GFXVulkanDevice::createVBPool(const GFXVertexFormat* vert
    //    with a push_back() situation
    mVolatileVBList.increment();
    StrongRefPtr<GFXVulkanVertexBuffer> newBuff;
-   mVolatileVBList.last() = new GFXVulkanVertexBuffer(GFX, 0, vertexFormat, vertSize, GFXBufferTypeVolatile);
-   newBuff = mVolatileVBList.last();
+   newBuff = new GFXVulkanVertexBuffer(GFX, 0, vertexFormat, vertSize, GFXBufferTypeVolatile);
 
    newBuff->mNumVerts = 0;
    newBuff->mBufferType = GFXBufferTypeVolatile;
@@ -812,9 +1024,52 @@ GFXVulkanVertexBuffer* GFXVulkanDevice::createVBPool(const GFXVertexFormat* vert
    vBufferAllocCI.usage = VMA_MEMORY_USAGE_AUTO;
 
    AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &bufferCI, &vBufferAllocCI, &newBuff->mVKVolatileBuffer.buffer, &newBuff->mVKVolatileBuffer.allocation, &newBuff->mVKVolatileBuffer.allocInfo) == VK_SUCCESS,
-      "GFXVulkanDevice::createVBPool() - Failed to allocate dynamic vertex buffer!");
+      "GFXVulkanDevice::createVBPool() - Failed to allocate a dynamic vertex buffer!");
+   vmaSetAllocationName(GFXVK->getVKAllocator(), newBuff->mVKVolatileBuffer.allocation, String::ToString("Vertex buffer %x (created for pool)", newBuff->mVKVolatileBuffer).c_str());
+   vmaGetAllocationInfo(GFXVK->getVKAllocator(), newBuff->mVKVolatileBuffer.allocation, &newBuff->mVKVolatileBuffer.allocInfo);
+   //Con::printf("Created vertex buffer: %s", newBuff->mVKVolatileBuffer.allocInfo.pName);
+   mVolatileVBList.last() = newBuff;
 
    return newBuff;
+}
+
+bool GFXVulkanDevice::_handleGFXEvent(GFXDevice::GFXDeviceEventType event)
+{
+   switch (event)
+   {
+   case GFXDevice::deInit:
+      break;
+
+   case GFXDevice::deDestroy:
+      while (!mShaders.empty())
+      {
+         bool isGeneric;
+         for (U32 i = 0; i < GS_COUNT; i++)
+         {
+            isGeneric = std::find(mShaders.begin(), mShaders.end(), mGenericShader[i]) != mShaders.end();
+         }
+         bool isManaged = false;
+         if (mDrawer)
+         {
+            GFXDrawUtil* drawUtil = GFX->getDrawUtil();
+            isManaged = drawUtil->managesShader(mShaders[0]);
+         }
+         if (!isGeneric && !isManaged)
+         {
+            dynamic_cast<GFXVulkanShader*>(mShaders[0])->zombify();
+         }
+         mShaders.erase(mShaders.begin());
+      }
+      break;
+
+   case GFXDevice::deStartOfFrame:
+      break;
+
+   default:
+      break;
+   }
+
+   return true;
 }
 
 
@@ -835,7 +1090,12 @@ inline void GFXVulkanDevice::preDrawPrimitive()
    {
       if (mCurrentVertexBuffer[i])
       {
+         mCurrentVertexBuffer[i]->prepare();
          decl->prepareVertexFormat(); // old vertex buffer/format
+      }
+      if (mCurrentPrimitiveBuffer)
+      {
+         mCurrentPrimitiveBuffer->prepare();
       }
    }
 }
@@ -846,12 +1106,63 @@ inline void GFXVulkanDevice::postDrawPrimitive(U32 primitiveCount)
    mDeviceStatistics.mPolyCount += primitiveCount;
 }
 
+U32 GFXVulkanDevice::primCountToIndexCount(GFXPrimitiveType primType, U32 primitiveCount)
+{
+   switch (primType)
+   {
+   case GFXPointList:
+      return primitiveCount;
+      break;
+   case GFXLineList:
+      return primitiveCount * 2;
+      break;
+   case GFXLineStrip:
+      return primitiveCount + 1;
+      break;
+   case GFXTriangleList:
+      return primitiveCount * 3;
+      break;
+   case GFXTriangleStrip:
+      return 2 + primitiveCount;
+      break;
+   default:
+      AssertFatal(false, "GFXGLDevice::primCountToIndexCount - unrecognized prim type");
+      break;
+
+   }
+   return 0;
+}
+
 void GFXVulkanDevice::drawPrimitive(GFXPrimitiveType primType, U32 vertexStart, U32 primitiveCount)
 {
    preDrawPrimitive();
+   mPipelineInterface.mInputAssemblyState->topology = GFXVulkanPrimType[primType];
+   mPipelineInterface.generatePipeline(dynamic_cast<GFXVulkanShader*>(mCurrentShader)->getGraphicsPipeline(), dynamic_cast<GFXVulkanShader*>(mCurrentShader)->getPipelineLayout());
+   dynamic_cast<GFXVulkanShader*>(mCurrentShader)->useProgram();
 
    if (mVolatileVBList[0])
       vertexStart += mVolatileVBList[0]->mVolatileStart;
+
+   vkCmdDraw(GFXVK->getVKActiveCommandBuffer(), primCountToIndexCount(primType, primitiveCount), 1, vertexStart, 0);
+
+   /*if (mDrawInstancesCount)
+      glDrawArraysInstanced(GFXGLPrimType[primType], vertexStart, primCountToIndexCount(primType, primitiveCount), mDrawInstancesCount);
+   else
+      glDrawArrays(GFXGLPrimType[primType], vertexStart, primCountToIndexCount(primType, primitiveCount));*/
+
+   postDrawPrimitive(primitiveCount);
+}
+
+void GFXVulkanDevice::drawIndexedPrimitive(GFXPrimitiveType primType, U32 startVertex, U32 minIndex, U32 numVerts, U32 startIndex, U32 primitiveCount)
+{
+   preDrawPrimitive();
+
+   AssertFatal(mCurrentPB != NULL, "Trying to call drawIndexedPrimitive with no current index buffer, call _setPrimitiveBuffer()");
+
+   if (mVolatileVBList[0])
+      startVertex += mVolatileVBList[0]->mVolatileStart;
+
+   vkCmdDrawIndexed(GFXVK->getVKActiveCommandBuffer(), primCountToIndexCount(primType, primitiveCount), 1, mCurrentPB->mVolatileStart + startIndex, startVertex, 0);
 
    /*if (mDrawInstancesCount)
       glDrawArraysInstanced(GFXGLPrimType[primType], vertexStart, primCountToIndexCount(primType, primitiveCount), mDrawInstancesCount);

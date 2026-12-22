@@ -68,6 +68,7 @@ protected:
    const GFXVertexFormat *mFormat;
    U32 mVertexSize[4];
    U32 mVertexAttribActiveMask;
+   U32 mStride = 0;
    std::vector<TVkVertexAttribData> mVKVerticesFormat;
 
    void _initVerticesFormat(U32 stream);

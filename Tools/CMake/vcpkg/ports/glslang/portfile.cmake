@@ -1,12 +1,10 @@
 vcpkg_check_linkage(ONLY_STATIC_LIBRARY)
 
-set(LOCAL_ARCHIVE "$ENV{VCPKG_LIB_SOURCE_ROOT}/KhronosGroup-glslang-16.6.0.tar.gz")
+set(LOCAL_ARCHIVE "$ENV{VCPKG_LIB_SOURCE_ROOT}/KhronosGroup-glslang-16.7.0.tar.gz")
 
 vcpkg_extract_source_archive(
     SOURCE_PATH
     ARCHIVE "${LOCAL_ARCHIVE}"
-    PATCHES
-        0001-allow-location-at-any-time.patch
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS

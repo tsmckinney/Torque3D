@@ -51,6 +51,7 @@ GFXVulkanVertexBuffer::~GFXVulkanVertexBuffer()
    {
       if (mBufferType != GFXBufferTypeVolatile)
       {
+         //Con::printf("Destroyed vertex buffer: %s", mVKVolatileBuffer.allocInfo.pName);
          vmaDestroyBuffer(GFXVK->getVKAllocator(), mVKVolatileBuffer.buffer, mVKVolatileBuffer.allocation);
       }
    }
@@ -59,13 +60,14 @@ GFXVulkanVertexBuffer::~GFXVulkanVertexBuffer()
 
 void GFXVulkanVertexBuffer::lock(U32 vertexStart, U32 vertexEnd, void **vertexPtr)
 {
-   AssertFatal(lockedVertexStart == 0 && lockedVertexEnd == 0, "Cannot lock a buffer more than once!");
+   AssertFatal(lockedVertexStart == 0 && lockedVertexEnd == 0, "GFXVulkanVertexBuffer::lock - Cannot lock a buffer more than once!");
 
    VmaAllocationCreateFlags flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 
    //TODO: Port the D3D11 flags over properly!
    switch (mBufferType)
    {
+   case GFXBufferTypeImmutable:
    case GFXBufferTypeStatic:
    case GFXBufferTypeDynamic:
       flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
@@ -82,9 +84,9 @@ void GFXVulkanVertexBuffer::lock(U32 vertexStart, U32 vertexEnd, void **vertexPt
       mVKVolatileBuffer = mVolatileBuffer->mVKVolatileBuffer;
 
       // Get our range now...
-      AssertFatal(vertexStart == 0, "Cannot get a subrange on a volatile buffer.");
-      AssertFatal(vertexEnd <= GFX_MAX_DYNAMIC_VERTS, "Cannot get more than GFX_MAX_DYNAMIC_VERTS in a volatile buffer. Up the constant!");
-      AssertFatal(mVolatileBuffer->lockedVertexStart == 0 && mVolatileBuffer->lockedVertexEnd == 0, "Got more than one lock on the volatile pool.");
+      AssertFatal(vertexStart == 0, "GFXVulkanVertexBuffer::lock - Cannot get a subrange on a volatile buffer.");
+      AssertFatal(vertexEnd <= GFX_MAX_DYNAMIC_VERTS, "GFXVulkanVertexBuffer::lock - Cannot get more than GFX_MAX_DYNAMIC_VERTS in a volatile buffer. Up the constant!");
+      AssertFatal(mVolatileBuffer->lockedVertexStart == 0 && mVolatileBuffer->lockedVertexEnd == 0, "GFXVulkanVertexBuffer::lock - Got more than one lock on the volatile pool.");
 
       // We created the pool when we requested this volatile buffer, so assume it exists...
       if (mVolatileBuffer->mNumVerts + vertexEnd > GFX_MAX_DYNAMIC_VERTS)
@@ -111,7 +113,7 @@ void GFXVulkanVertexBuffer::lock(U32 vertexStart, U32 vertexEnd, void **vertexPt
    lockedVertexEnd = vertexEnd;
 
    // uncomment it for debugging purpose. called many times per frame... spammy! 
-   Con::printf("%x: Locking %s range (%d, %d)", this, (mBufferType == GFXBufferTypeVolatile ? "volatile" : "static"), lockedVertexStart, lockedVertexEnd);
+   //Con::printf("%x: Locking %s range (%d - %d, %d vertices)", this, (mBufferType == GFXBufferTypeVolatile ? "volatile" : "static"), lockedVertexStart, lockedVertexEnd, lockedVertexEnd - lockedVertexStart);
 
    U32 sizeToLock = (vertexEnd - vertexStart) * mVertexSize;
    if (mBufferType == GFXBufferTypeStatic)
@@ -181,7 +183,6 @@ void GFXVulkanVertexBuffer::unlock()
       //update the real vb buffer
       dMemcpy(((char*)mVKVolatileBuffer.allocInfo.pMappedData) + (lockedVertexStart * mVertexSize), mLockedBuffer, sizeLocked);
       //clean up the old buffer
-      delete[] mLockedBuffer;
       mLockedBuffer = NULL;
    }
    else
@@ -193,7 +194,7 @@ void GFXVulkanVertexBuffer::unlock()
    mIsFirstLock = false;
 
    //uncomment it for debugging purpose. called many times per frame... spammy!
-   Con::printf("%x: Unlocking %s range (%d, %d)", this, (mBufferType == GFXBufferTypeVolatile ? "volatile" : "static"), lockedVertexStart, lockedVertexEnd);
+   //Con::printf("%x: Unlocking %s range (%d - %d, %d vertices)", this, (mBufferType == GFXBufferTypeVolatile ? "volatile" : "static"), lockedVertexStart, lockedVertexEnd, lockedVertexEnd - lockedVertexStart);
 
    lockedVertexEnd = lockedVertexStart = 0;
 
@@ -207,34 +208,33 @@ void GFXVulkanVertexBuffer::unlock()
 
 void GFXVulkanVertexBuffer::prepare() 
 {
+   VkDeviceSize offset[] = { lockedVertexStart };
+   vkCmdBindVertexBuffers(GFXVK->getVKActiveCommandBuffer(), 0, 1, &mVKVolatileBuffer.buffer, offset);
 }
 
 void GFXVulkanVertexBuffer::zombify()
 {
-
    AssertFatal(lockedVertexStart == 0 && lockedVertexEnd == 0, "GFXVulkanVertexBuffer::zombify - Cannot zombify a locked buffer!");
-   if (mBufferType == GFXBufferTypeDynamic)
-   {
-      vmaDestroyBuffer(GFXVK->getVKAllocator(), mVKVolatileBuffer.buffer, mVKVolatileBuffer.allocation);
-   }
+   //Con::printf("Zombified vertex buffer: %s", mVKVolatileBuffer.allocInfo.pName);
+   vmaDestroyBuffer(GFXVK->getVKAllocator(), mVKVolatileBuffer.buffer, mVKVolatileBuffer.allocation);
 }
 
 void GFXVulkanVertexBuffer::resurrect()
 {
-   if (mBufferType == GFXBufferTypeDynamic)
-   {
-      VkDeviceSize byteWidth = mVertexSize * mNumVerts;
+   VkDeviceSize byteWidth = mVertexSize * mNumVerts;
 
-      VkBufferCreateInfo bufferCI{};
-      bufferCI.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-      bufferCI.size = byteWidth;
-      bufferCI.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+   VkBufferCreateInfo bufferCI{};
+   bufferCI.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+   bufferCI.size = byteWidth;
+   bufferCI.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 
-      VmaAllocationCreateInfo vBufferAllocCI{};
-      vBufferAllocCI.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-      vBufferAllocCI.usage = VMA_MEMORY_USAGE_AUTO;
+   VmaAllocationCreateInfo vBufferAllocCI{};
+   vBufferAllocCI.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+   vBufferAllocCI.usage = VMA_MEMORY_USAGE_AUTO;
 
-      AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &bufferCI, &vBufferAllocCI, &mVKVolatileBuffer.buffer, &mVKVolatileBuffer.allocation, &mVKVolatileBuffer.allocInfo) == VK_SUCCESS,
-         "GFXVulkanDevice::createVBPool() - Failed to reallocate dynamic vertex buffer!");
-   }
+   AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &bufferCI, &vBufferAllocCI, &mVKVolatileBuffer.buffer, &mVKVolatileBuffer.allocation, &mVKVolatileBuffer.allocInfo) == VK_SUCCESS,
+      "GFXVulkanVertexBuffer::resurrect() - Failed to reallocate dynamic vertex buffer!");
+   vmaSetAllocationName(GFXVK->getVKAllocator(), mVKVolatileBuffer.allocation, String::ToString("Vertex buffer %x", this).c_str());
+   vmaGetAllocationInfo(GFXVK->getVKAllocator(), mVKVolatileBuffer.allocation, &mVKVolatileBuffer.allocInfo);
+   //Con::printf("Resurrected vertex buffer: %s", mVKVolatileBuffer.allocInfo.pName);
 }

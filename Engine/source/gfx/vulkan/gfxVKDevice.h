@@ -31,6 +31,7 @@
 #include "gfx/gfxDevice.h"
 #include "gfx/gfxInit.h"
 #include "gfx/gfxFence.h"
+#include "gfx/gfxDrawUtil.h"
 
 #include "gfx/vulkan/gfxVKCardProfiler.h"
 #include "gfx/vulkan/gfxVKCubemap.h"
@@ -89,9 +90,6 @@ public:
 
    /// Enumerates the supported video modes of the device
    void enumerateVideoModes() override;
-
-   /// Sets the video mode for the device
-   virtual void setVideoMode( const GFXVideoMode &mode ) { };
 protected:
    static GFXAdapter::CreateDeviceInstanceDelegate mCreateDeviceInstance; 
 
@@ -101,7 +99,7 @@ protected:
    void setStateBlockInternal(GFXStateBlock* block, bool force) override { };
    /// @}
 
-   void setTextureInternal(U32 textureUnit, const GFXTextureObject*texture) override { };
+   void setTextureInternal(U32 textureUnit, const GFXTextureObject*texture) override;
 
 
    /// @name State Initalization.
@@ -158,7 +156,7 @@ public:
    GFXTextureTarget *allocRenderToTextureTarget(bool genMips=true) override{return NULL;};
    GFXWindowTarget *allocWindowTarget(PlatformWindow *window) override;
 
-   void _updateRenderTargets() override{};
+   void _updateRenderTargets() override;
 
    F32 getPixelShaderVersion() const override { return mPixelShaderVersion; };
    void setPixelShaderVersion(F32 version) override { mPixelShaderVersion = version; };
@@ -177,12 +175,13 @@ public:
    void setShaderConstBufferInternal(GFXShaderConstBuffer* buffer) override;
 
    GFXShader* mCurrentShader;
+   std::vector<GFXShader*> mShaders;
    GFXShaderRef mGenericShader[GS_COUNT];
    GFXShaderConstBufferRef mGenericShaderBuffer[GS_COUNT];
    GFXShaderConstHandle* mModelViewProjSC[GS_COUNT];
 
    void copyResource(GFXTextureObject *pDst, GFXCubemap *pSrc, const U32 face) override { };
-   void clear( U32 flags, const LinearColorF& color, F32 z, U32 stencil ) override { };
+   void clear( U32 flags, const LinearColorF& color, F32 z, U32 stencil ) override;
    void clearColorAttachment(const U32 attachment, const LinearColorF& color) override { };
    bool beginSceneInternal() override;
    void endSceneInternal() override;
@@ -190,13 +189,15 @@ public:
    void preDrawPrimitive();
    void postDrawPrimitive(U32 primitiveCount);
 
+   inline U32 primCountToIndexCount(GFXPrimitiveType primType, U32 primitiveCount);
+
    void drawPrimitive( GFXPrimitiveType primType, U32 vertexStart, U32 primitiveCount ) override;
    void drawIndexedPrimitive(  GFXPrimitiveType primType, 
                                        U32 startVertex, 
                                        U32 minIndex, 
                                        U32 numVerts, 
                                        U32 startIndex, 
-                                       U32 primitiveCount ) override { };
+                                       U32 primitiveCount ) override;
 
    void setClipRect( const RectI &rect ) override;
    const RectI &getClipRect() const override { return mClip; };
@@ -226,7 +227,7 @@ public:
 
    VkQueue getVKQueue(GFXVulkanQueueType queueType);
 
-   DeviceBufferMap mDeviceBufferMap;
+   DeviceBufferMap mDeviceBufferMap{};
 
    GFXVulkanVertexBuffer* findVBPool(const GFXVertexFormat* vertexFormat, U32 numVertsNeeded);
    GFXVulkanVertexBuffer* createVBPool(const GFXVertexFormat* vertexFormat, U32 vertSize);
@@ -235,6 +236,8 @@ public:
 
    StrongRefPtr<GFXVulkanPrimitiveBuffer> mDynamicPB;
    GFXVulkanPrimitiveBuffer* mCurrentPB;
+   U32 mMaxSwapImages;
+
 private:
    typedef GFXDevice Parent;
    RectI mClip;
@@ -251,8 +254,10 @@ private:
    Vector<VkSemaphore> mRendersFinishedS;
    Vector<VkFence> mFramesInFlightF;
    U32 mWriteToWhichFrame;
+   U32 mImageIndex;
 
    U32 mAdapterIndex;
+   bool _handleGFXEvent(GFXDevice::GFXDeviceEventType event);
 };
 
 #define GFXVK static_cast<GFXVulkanDevice*>(GFX)

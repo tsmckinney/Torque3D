@@ -72,7 +72,7 @@ struct GFXVulkanImage
    VkImage image = VK_NULL_HANDLE;
    VkImageView imageView = VK_NULL_HANDLE;
    VmaAllocation* allocation = VK_NULL_HANDLE;
-   GFXVulkanBuffer imgSrcBuffer;
+   GFXVulkanBuffer imgSrcBuffer{};
 };
 
 inline VkFilter minificationFilter(U32 minFilter)

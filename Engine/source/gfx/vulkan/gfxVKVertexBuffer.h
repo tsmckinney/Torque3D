@@ -55,7 +55,7 @@ public:
 #define _VBGuardString "GFX_VERTEX_BUFFER_GUARD_STRING"
    U8* mDebugGuardBuffer;
 
-#endif TORQUE_DEBUG
+#endif //TORQUE_DEBUG
 
    bool mIsFirstLock;
    bool mClearAtFrameEnd;

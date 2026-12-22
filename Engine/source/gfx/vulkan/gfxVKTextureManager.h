@@ -31,17 +31,15 @@
 #include "gfx/gfxTextureManager.h"
 
 #include "gfx/vulkan/gfxVKEnumTranslate.h"
+#include "gfx/vulkan/gfxVKTextureObject.h"
 
 class GFXVulkanTextureManager : public GFXTextureManager
 {
+   friend class GFXVulkanTextureObject;
+
 public:
-   GFXTextureObject* createTexture(GBitmap* bmp, const String& resourceName, GFXTextureProfile* profile, bool deleteBmp) override { return nullptr; } // _createNullTextureObject();}
-   GFXTextureObject* createTexture(DDSFile* dds, GFXTextureProfile* profile, bool deleteDDS) override { return nullptr; }
-   GFXTextureObject* createTexture(const Torque::Path& path, GFXTextureProfile* profile) override { return nullptr; }
-   GFXTextureObject* createTexture(U32 width, U32 height, void* pixels, GFXFormat format, GFXTextureProfile* profile) override { return nullptr; }
-   GFXTextureObject* createTexture(U32 width, U32 height, U32 depth, GFXFormat format, GFXTextureProfile* profile, U32 numMipLevels = 1, U32 arraySize = 1) override { return nullptr; }
-   GFXTextureObject* createTexture(U32 width, U32 height, GFXFormat format, GFXTextureProfile* profile, U32 numMipLevels, S32 antialiasLevel, U32 arraySize = 1) override { return nullptr; }
-   GFXTextureObject* createCompositeTexture(GBitmap* bmp[4], U32 inputKey[4], const String& resourceName, GFXTextureProfile* profile, bool deleteBmp) override { return nullptr; }
+   GFXVulkanTextureManager();
+   virtual ~GFXVulkanTextureManager();
 protected:
       GFXTextureObject *_createTextureObject( U32 height, 
                                                       U32 width, 
@@ -75,9 +73,11 @@ protected:
       /// This is only called during zombification for textures which need it, so you
       /// don't need to do any internal safety checks.
       bool _freeTexture(GFXTextureObject *texture, bool zombify=false) override { return true; };
+      
+private:
+   U32 mCurTexSet[GFX_TEXTURE_STAGE_COUNT];
+   void _innerCreateTexture(GFXVulkanTextureObject* obj, U32 height, U32 width, U32 depth, GFXFormat format, GFXTextureProfile* profile, U32 numMipLevels, bool forceMips = false, S32 antialiasLevel = 0, U32 arraySize = 1);
 
-      virtual U32 _getTotalVideoMemory() { return 0; };
-      virtual U32 _getFreeVideoMemory() { return 0; };
 };
 
 #endif

@@ -219,7 +219,7 @@ bool CustomShaderFeatureData::hasFeature(String name)
 #endif
 #ifdef TORQUE_VULKAN
    if (GFX->getAdapterType() == GFXAdapterType::Vulkan)
-      mFeatureGLSL->addVertTexCoord(name);
+      return mFeatureGLSL->hasFeature(name);
 #endif
 
    return false;

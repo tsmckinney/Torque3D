@@ -160,31 +160,23 @@ void GFXVulkanDevice::enumerateVideoModes()
    VKEnumerateVideoModes(mVideoModes);
 }
 
-bool GFXVulkanDevice::beginSceneInternal() 
+bool GFXVulkanDevice::beginSceneInternal()
 {
-   VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo{};
-   surfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
-   surfaceInfo.surface = GFXVK->getVKSurface();
-   VkSurfaceCapabilities2KHR surfaceCaps{};
-   surfaceCaps.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR;
-   AssertFatal(vkGetPhysicalDeviceSurfaceCapabilities2KHR(GFXVK->getVKPhysicalDevice(), &surfaceInfo, &surfaceCaps) == VK_SUCCESS,
-      "GFXVulkanWindowTarget::beginSceneInternal() - Failed to check your graphics card's minimum image count! Please make sure it supports the VK_KHR_surface extension for your operating system.");
-   mWriteToWhichFrame = (mFrameTime->getElapsedMs()) % surfaceCaps.surfaceCapabilities.minImageCount;
-   vkWaitForFences(mVKDevice, 1, &mFramesInFlightF[mWriteToWhichFrame], VK_TRUE, UINT64_MAX);
+   vkWaitForFences(mVKDevice, 1, &mFramesInFlightF[mWriteToWhichFrame], true, UINT64_MAX);
    vkResetFences(mVKDevice, 1, &mFramesInFlightF[mWriteToWhichFrame]);
 
    VkResult swapAcquisitionResult = vkAcquireNextImageKHR(GFXVK->getVKLogicalDevice(),
-      static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->mSwapchain.mSwapchain,
+      dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mSwapchain,
       UINT64_MAX, mImagesAvailableS[mWriteToWhichFrame],
-      VK_NULL_HANDLE, &mWriteToWhichFrame);
+      VK_NULL_HANDLE, &mImageIndex);
 
    if (swapAcquisitionResult < VK_SUCCESS)
    {
       if (swapAcquisitionResult == VK_ERROR_OUT_OF_DATE_KHR || swapAcquisitionResult == VK_SUBOPTIMAL_KHR)
       {
-         Con::printf("Swapachain out of date or suboptimal! Resetting...");
+         Con::printf("GFXVulkanWindowTarget::beginSceneInternal() - Swapachain out of date or suboptimal! Resetting...");
          vkDeviceWaitIdle(GFXVK->getVKLogicalDevice());
-         static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->resetSwapchain();
+         dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->resetSwapchain();
       }
       else
       {
@@ -198,45 +190,130 @@ bool GFXVulkanDevice::beginSceneInternal()
    cbBeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
    AssertFatal(vkBeginCommandBuffer(GFXVK->getVKActiveCommandBuffer(), &cbBeginInfo) == VK_SUCCESS, "GFXVulkanWindowTarget::beginSceneInternal() - Could not start working with the active command buffer!");
    mCanCurrentlyRender = true;
+
+   VkImageMemoryBarrier2 swapMemBarrier{};
+   swapMemBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+   swapMemBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+   swapMemBarrier.srcAccessMask = 0;
+   swapMemBarrier.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+   swapMemBarrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+   swapMemBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+   swapMemBarrier.newLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+   swapMemBarrier.image = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mSwapImages[mImageIndex];
+   swapMemBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+   swapMemBarrier.subresourceRange.levelCount = 1;
+   swapMemBarrier.subresourceRange.layerCount = 1;
+
+   VkImageMemoryBarrier2 depthMemBarrier{};
+   depthMemBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+   depthMemBarrier.srcStageMask = VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+   depthMemBarrier.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+   depthMemBarrier.dstStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT;
+   depthMemBarrier.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+   depthMemBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+   depthMemBarrier.newLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+   depthMemBarrier.image = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mDepthImage;
+   depthMemBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+   depthMemBarrier.subresourceRange.levelCount = 1;
+   depthMemBarrier.subresourceRange.layerCount = 1;
+
+   Vector<VkImageMemoryBarrier2> outputBarriers;
+   outputBarriers.push_back(swapMemBarrier);
+   outputBarriers.push_back(depthMemBarrier);
+   VkDependencyInfo barrierDeps{};
+   barrierDeps.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+   barrierDeps.imageMemoryBarrierCount = 2;
+   barrierDeps.pImageMemoryBarriers = outputBarriers.address();
+   vkCmdPipelineBarrier2(GFXVK->getVKActiveCommandBuffer(), &barrierDeps);
+
+   VkRenderingAttachmentInfo colorAttachment{};
+   colorAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+   colorAttachment.imageView = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mSwapImageViews[mImageIndex];
+   colorAttachment.imageLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+   colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+   colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+   colorAttachment.clearValue.color = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+   VkRenderingAttachmentInfo depthAttachment{};
+   depthAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+   depthAttachment.imageView = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mDepthView;
+   depthAttachment.imageLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+   depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+   depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+   depthAttachment.clearValue.depthStencil = { 1.0f, 0 };
+
+   VkRenderingInfo renderingInfo{};
+   renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+   renderingInfo.renderArea.extent = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mExtent;
+   renderingInfo.layerCount = 1;
+   renderingInfo.colorAttachmentCount = 1;
+   renderingInfo.pColorAttachments = &colorAttachment;
+   renderingInfo.pDepthAttachment = &depthAttachment;
+   vkCmdBeginRendering(getVKActiveCommandBuffer(), &renderingInfo);
+
+   if (mCurrentShader)
+   {
+      dynamic_cast<GFXVulkanShader*>(mCurrentShader)->useProgram();
+   }
+
    return true;
 }
 
 void GFXVulkanDevice::endSceneInternal()
 {
+   vkCmdEndRendering(GFXVK->getVKActiveCommandBuffer());
+
+   VkImageMemoryBarrier2 swapMemBarrier{};
+   swapMemBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+   swapMemBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+   swapMemBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+   swapMemBarrier.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+   swapMemBarrier.dstAccessMask = 0;
+   swapMemBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+   swapMemBarrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+   swapMemBarrier.image = dynamic_cast<GFXVulkanWindowTarget*>(mCurrentRT.getPointer())->mSwapchain.mSwapImages[mImageIndex];
+   swapMemBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+   swapMemBarrier.subresourceRange.levelCount = 1;
+   swapMemBarrier.subresourceRange.layerCount = 1;
+
+   VkDependencyInfo barrierDeps{};
+   barrierDeps.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+   barrierDeps.imageMemoryBarrierCount = 1;
+   barrierDeps.pImageMemoryBarriers = &swapMemBarrier;
+   vkCmdPipelineBarrier2(GFXVK->getVKActiveCommandBuffer(), &barrierDeps);
+
    mCanCurrentlyRender = false;
    vkEndCommandBuffer(GFXVK->getVKActiveCommandBuffer());
 
-   VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo{};
-   surfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
-   surfaceInfo.surface = GFXVK->getVKSurface();
-   VkSurfaceCapabilities2KHR surfaceCaps{};
-   surfaceCaps.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR;
-   AssertFatal(vkGetPhysicalDeviceSurfaceCapabilities2KHR(GFXVK->getVKPhysicalDevice(), &surfaceInfo, &surfaceCaps) == VK_SUCCESS,
-      "GFXVulkanWindowTarget::beginSceneInternal() - Failed to check your graphics card's minimum image count! Please make sure it supports the VK_KHR_surface extension for your operating system.");
-   mWriteToWhichFrame = (mWriteToWhichFrame + 1) % surfaceCaps.surfaceCapabilities.minImageCount;
+   VkCommandBuffer activeCB = GFXVK->getVKActiveCommandBuffer();
 
-   VkPresentInfoKHR presentInfo;
-   presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-   presentInfo.waitSemaphoreCount = 1;
-   presentInfo.pWaitSemaphores = &mRendersFinishedS[mWriteToWhichFrame];
-   presentInfo.swapchainCount = 1;
-   presentInfo.pSwapchains = &static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->mSwapchain.mSwapchain;
-   presentInfo.pImageIndices = &mWriteToWhichFrame;
+   VkSemaphoreSubmitInfo waitSInfo{};
+   waitSInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+   waitSInfo.semaphore = mImagesAvailableS[mWriteToWhichFrame];
+   waitSInfo.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT_KHR;
+   VkSemaphoreSubmitInfo signalSInfo{};
+   signalSInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+   signalSInfo.semaphore = mRendersFinishedS[mImageIndex];
+   signalSInfo.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT_KHR;
 
-   VkResult queuePresentResult = vkQueuePresentKHR(mGraphicsQueue, &presentInfo);
-   if (queuePresentResult < VK_SUCCESS)
-   {
-      if (queuePresentResult == VK_ERROR_OUT_OF_DATE_KHR || queuePresentResult == VK_SUBOPTIMAL_KHR)
-      {
-         Con::printf("Swapachain out of date or suboptimal! Resetting...");
-         vkDeviceWaitIdle(GFXVK->getVKLogicalDevice());
-         static_cast<GFXVulkanWindowTarget*>(GFXVK->getActiveRenderTarget())->resetSwapchain();
-      }
-      else
-      {
-         AssertFatal(false, "GFXVulkanWindowTarget::beginSceneInternal() - Failed to present the command buffer to the graphics queue!");
-      }
-   }
+   VkCommandBufferSubmitInfo cbSubmitInfo{};
+   cbSubmitInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+   cbSubmitInfo.commandBuffer = activeCB;
+
+   VkSubmitInfo2 submitInfo{};
+   submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+   submitInfo.waitSemaphoreInfoCount = 1;
+   submitInfo.pWaitSemaphoreInfos = &waitSInfo;
+   submitInfo.commandBufferInfoCount = 1;
+   submitInfo.pCommandBufferInfos = &cbSubmitInfo;
+   submitInfo.signalSemaphoreInfoCount = 1;
+   submitInfo.pSignalSemaphoreInfos = &signalSInfo;
+
+   AssertFatal(vkQueueSubmit2(mGraphicsQueue, 1, &submitInfo, mFramesInFlightF[mWriteToWhichFrame]) == VK_SUCCESS, "GFXVulkanWindowTarget::endSceneInternal() - Failed to submit the command buffer to the graphics queue!");
+
+   mWriteToWhichFrame = (mWriteToWhichFrame + 1) % mMaxSwapImages;
+
+   vmaSetCurrentFrameIndex(getVKAllocator(), mImageIndex);
 }
 
 //U32 GFXVulkanDevice::getTotalVideoMemory()

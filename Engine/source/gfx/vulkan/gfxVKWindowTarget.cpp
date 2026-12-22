@@ -34,22 +34,23 @@ GFXVulkanWindowTarget::GFXVulkanWindowTarget(PlatformWindow *win, GFXDevice *d) 
 
 GFXVulkanWindowTarget::~GFXVulkanWindowTarget()
 {
-   for (U32 swapFB = 0; swapFB < mSwapchain.mSwapFramebuffers.size(); swapFB++)
-   {
-      vkDestroyFramebuffer(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapFramebuffers[swapFB], nullptr);
-   }
-   vkDestroyRenderPass(GFXVK->getVKLogicalDevice(), mMainRenderPass, nullptr);
    vkDestroyImageView(GFXVK->getVKLogicalDevice(), mSwapchain.mDepthView, nullptr);
    vmaDestroyImage(GFXVK->getVKAllocator(), mSwapchain.mDepthImage, mSwapchain.mDepthAlloc);
-   for (U32 swapIV = 0; swapIV < mSwapchain.mSwapImageViews.size(); swapIV++)
-   {
-      vkDestroyImageView(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapImageViews[swapIV], nullptr);
-   }
-   for (U32 swapImage = 0; swapImage < mSwapchain.mSwapImages.size(); swapImage++)
-   {
-      vkDestroyImage(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapImages[swapImage], nullptr);
-   }
+   
    vkDestroySwapchainKHR(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapchain, nullptr);
+   while (!mSwapchain.mSwapImageViews.empty())
+   {
+      if (*mSwapchain.mSwapImageViews.begin() != VK_NULL_HANDLE)
+      {
+         vkDestroyImageView(GFXVK->getVKLogicalDevice(), *mSwapchain.mSwapImageViews.begin(), nullptr);
+         mSwapchain.mSwapImageViews.erase(mSwapchain.mSwapImageViews.begin());
+      }
+   }
+
+   while (!mSwapchain.mSwapImages.empty())
+   {
+      mSwapchain.mSwapImages.erase(mSwapchain.mSwapImages.begin());
+   }
 }
 
 GFXFormat GFXVulkanWindowTarget::getDepthFormat()
@@ -67,17 +68,30 @@ void GFXVulkanWindowTarget::createSwapChain()
    AssertFatal(vkGetPhysicalDeviceSurfaceCapabilities2KHR(GFXVK->getVKPhysicalDevice(), &surfaceInfo, &surfaceCaps) == VK_SUCCESS,
       "GFXVulkanWindowTarget::createSwapChain() - Failed to get the surface capabilities of your graphics card! Please make sure it supports the VK_KHR_surface extension for your operating system.");
 
+   GFXVK->mMaxSwapImages = surfaceCaps.surfaceCapabilities.minImageCount >= 3 ? surfaceCaps.surfaceCapabilities.minImageCount : 3;
+
    mSwapchain.mExtent = surfaceCaps.surfaceCapabilities.currentExtent;
+
+   if (surfaceCaps.surfaceCapabilities.currentExtent.width == 0 || surfaceCaps.surfaceCapabilities.currentExtent.height == 0)
+   {
+      if (mLastSwapchain.mExtent.width == 0 || mLastSwapchain.mExtent.height == 0)
+      {
+         mSwapchain.mExtent.width = 800;
+         mSwapchain.mExtent.height = 600;
+      }
+      mSwapchain.mExtent = mLastSwapchain.mExtent;
+   }
 
    VkSwapchainCreateInfoKHR swapCreateInfo{};
    swapCreateInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+   //swapCreateInfo.oldSwapchain = mLastSwapchain.mSwapchain != VK_NULL_HANDLE ? mLastSwapchain.mSwapchain : VK_NULL_HANDLE;
    swapCreateInfo.surface = GFXVK->getVKSurface();
-   swapCreateInfo.minImageCount = surfaceCaps.surfaceCapabilities.minImageCount; // FIXME: This causes a performance warning on certain computers, like my laptop. Hypothetically, I could clamp this value to 3 to *force* triple buffering, but I'd rather not lie to the API.
+   swapCreateInfo.minImageCount = GFXVK->mMaxSwapImages;
    swapCreateInfo.imageFormat = GFXVulkanTextureFormat[getFormat()];
    swapCreateInfo.imageColorSpace = VK_COLORSPACE_SRGB_NONLINEAR_KHR;
    swapCreateInfo.imageExtent = mSwapchain.mExtent;
    swapCreateInfo.imageArrayLayers = 1; //...For now.
-   swapCreateInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+   swapCreateInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
    swapCreateInfo.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
    swapCreateInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
    swapCreateInfo.presentMode = VK_PRESENT_MODE_FIFO_KHR;
@@ -88,18 +102,18 @@ void GFXVulkanWindowTarget::createSwapChain()
    U32 swapImageCount = 0;
    AssertFatal(vkGetSwapchainImagesKHR(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapchain, &swapImageCount, NULL) == VK_SUCCESS,
       "GFXVulkanWindowTarget::createSwapChain() - Failed to count possible swapchain images! Please make sure your graphics card supports the VK_KHR_swapchain extension for your operating system.");
-   mSwapchain.mSwapImages.setSize(swapImageCount);
-   AssertFatal(vkGetSwapchainImagesKHR(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapchain, &swapImageCount, mSwapchain.mSwapImages.address()) == VK_SUCCESS,
+   mSwapchain.mSwapImages.resize(swapImageCount);
+   AssertFatal(vkGetSwapchainImagesKHR(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapchain, &swapImageCount, mSwapchain.mSwapImages.data()) == VK_SUCCESS,
       "GFXVulkanWindowTarget::createSwapChain() - Failed to create swapchain images! Please make sure your graphics card supports the VK_KHR_swapchain extension for your operating system.");
 
-   mSwapchain.mSwapImageViews.setSize(mSwapchain.mSwapImages.size());
+   mSwapchain.mSwapImageViews.resize(mSwapchain.mSwapImages.size());
    Vector<VkImageViewCreateInfo> ivCreateInfos;
    ivCreateInfos.setSize(swapImageCount);
    for (U32 swapIV = 0; swapIV < mSwapchain.mSwapImageViews.size(); swapIV++)
    {
       VkImageViewUsageCreateInfo ivUsageCI{};
       ivUsageCI.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
-      ivUsageCI.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+      ivUsageCI.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
       ivCreateInfos[swapIV].sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
       ivCreateInfos[swapIV].image = mSwapchain.mSwapImages[swapIV];
       ivCreateInfos[swapIV].viewType = VK_IMAGE_VIEW_TYPE_2D;
@@ -144,6 +158,12 @@ void GFXVulkanWindowTarget::createSwapChain()
          break;
       }
    }
+
+   GFXVK->getVKPipelineInterface().mRenderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+   GFXVK->getVKPipelineInterface().mRenderingInfo.colorAttachmentCount = 1;
+   GFXVK->getVKPipelineInterface().mRenderingInfo.pColorAttachmentFormats = &GFXVulkanTextureFormat[getFormat()];
+   GFXVK->getVKPipelineInterface().mRenderingInfo.depthAttachmentFormat = GFXVulkanTextureFormat[mDepthFormat];
+
    AssertISV(mDepthFormat != NULL, "GFXVulkanWindowTarget::createSwapChain() - Could not find a suitable depth texture format!");
 
    // yay, I finally figured this out!
@@ -167,6 +187,7 @@ void GFXVulkanWindowTarget::createSwapChain()
    allocationCI.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
    AssertFatal(vmaCreateImage(GFXVK->getVKAllocator(), &depthImageCI, &allocationCI, &mSwapchain.mDepthImage, &mSwapchain.mDepthAlloc, nullptr) == VK_SUCCESS, 
       "GFXVulkanWindowTarget::createSwapChain() - Failed to create a depth texture!");
+   vmaSetAllocationName(GFXVK->getVKAllocator(), mSwapchain.mDepthAlloc, "Window Target: Swapchain Depth Image");
 
    VkImageViewUsageCreateInfo divUsageCI{};
    divUsageCI.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
@@ -184,79 +205,55 @@ void GFXVulkanWindowTarget::createSwapChain()
    divCreate.subresourceRange.layerCount = 1;
    AssertFatal(vkCreateImageView(GFXVK->getVKLogicalDevice(), &divCreate, NULL, &mSwapchain.mDepthView) == VK_SUCCESS,
       "GFXVulkanWindowTarget::createSwapChain() - Failed to create a depth image view!");
-}
 
-void GFXVulkanWindowTarget::setupRenderPassAndFramebuffer()
-{
-   VkAttachmentDescription colorAttachment{};
-   colorAttachment.format = GFXVulkanTextureFormat[getFormat()];
-   colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
-   colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-   colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-   colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-   colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-   colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-   colorAttachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-   VkAttachmentReference colorAttachmentRef{};
-   colorAttachmentRef.attachment = 0;
-   colorAttachmentRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-   VkSubpassDescription subpass{};
-   subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-   subpass.colorAttachmentCount = 1;
-   subpass.pColorAttachments = &colorAttachmentRef;
-
-   VkRenderPassCreateInfo renderPassCI{};
-   renderPassCI.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-   renderPassCI.attachmentCount = 1;
-   renderPassCI.pAttachments = &colorAttachment;
-   renderPassCI.subpassCount = 1;
-   renderPassCI.pSubpasses = &subpass;
-
-   AssertFatal(vkCreateRenderPass(GFXVK->getVKLogicalDevice(), &renderPassCI, NULL, &mMainRenderPass) == VK_SUCCESS,
-      "GFXVulkanWindowTarget::setupRenderPassAndFramebuffer() - Failed to create a render pass!");
-   GFXVK->getVKPipelineInterface().mRenderPasses.push_front(mMainRenderPass);
-
-   mSwapchain.mSwapFramebuffers.setSize(mSwapchain.mSwapImageViews.size());
-   for (VkImageView imageView : mSwapchain.mSwapImageViews)
-   {
-      S32 i = mSwapchain.mSwapImageViews.find_next(imageView); // FIXME: This might not properly handle "duplicate" image views.
-      VkImageView attachments[] = {
-         imageView,
-         mSwapchain.mDepthView
-      };
-
-      VkFramebufferCreateInfo framebufferCI{};
-      framebufferCI.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-      framebufferCI.renderPass = mMainRenderPass;
-      framebufferCI.attachmentCount = 1;
-      framebufferCI.pAttachments = attachments;
-      framebufferCI.width = mSwapchain.mExtent.width;
-      framebufferCI.height = mSwapchain.mExtent.height;
-      framebufferCI.layers = 1;
-      AssertFatal(vkCreateFramebuffer(GFXVK->getVKLogicalDevice(), &framebufferCI, NULL, &mSwapchain.mSwapFramebuffers[i]) == VK_SUCCESS,
-         "GFXVulkanWindowTarget::setupRenderPassAndFramebuffer() - Failed to create one of the needed framebuffers!");
-   }
+   mLastSwapchain = mSwapchain;
    GFXVK->setActiveRenderTarget(this);
 }
 
 void GFXVulkanWindowTarget::resetSwapchain()
 {
-   for (U32 swapFB = 0; swapFB < mSwapchain.mSwapFramebuffers.size(); swapFB++)
-   {
-      vkDestroyFramebuffer(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapFramebuffers[swapFB], nullptr);
-   }
-   for (U32 swapIV = 0; swapIV < mSwapchain.mSwapImageViews.size(); swapIV++)
-   {
-      vkDestroyImageView(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapImageViews[swapIV], nullptr);
-   }
+   vkDestroyImageView(GFXVK->getVKLogicalDevice(), mSwapchain.mDepthView, nullptr);
+   vmaDestroyImage(GFXVK->getVKAllocator(), mSwapchain.mDepthImage, mSwapchain.mDepthAlloc);
    vkDestroySwapchainKHR(GFXVK->getVKLogicalDevice(), mSwapchain.mSwapchain, nullptr);
+   while (!mSwapchain.mSwapImageViews.empty())
+   {
+      if (*mSwapchain.mSwapImageViews.begin() != VK_NULL_HANDLE)
+      {
+         vkDestroyImageView(GFXVK->getVKLogicalDevice(), *mSwapchain.mSwapImageViews.begin(), nullptr);
+         mSwapchain.mSwapImageViews.erase(mSwapchain.mSwapImageViews.begin());
+      }
+   }
+
+   while (!mSwapchain.mSwapImages.empty())
+   {
+      mSwapchain.mSwapImages.erase(mSwapchain.mSwapImages.begin());
+   }
 
    createSwapChain();
-   setupRenderPassAndFramebuffer();
 }
 
 bool GFXVulkanWindowTarget::present() {
+   VkPresentInfoKHR presentInfo{};
+   presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+   presentInfo.waitSemaphoreCount = 1;
+   presentInfo.pWaitSemaphores = &GFXVK->mRendersFinishedS[GFXVK->mImageIndex];
+   presentInfo.swapchainCount = 1;
+   presentInfo.pSwapchains = &mSwapchain.mSwapchain;
+   presentInfo.pImageIndices = &GFXVK->mImageIndex;
+
+   VkResult queuePresentResult = vkQueuePresentKHR(GFXVK->mGraphicsQueue, &presentInfo);
+   if (queuePresentResult < VK_SUCCESS)
+   {
+      if (queuePresentResult == VK_ERROR_OUT_OF_DATE_KHR || queuePresentResult == VK_SUBOPTIMAL_KHR)
+      {
+         Con::printf("GFXVulkanWindowTarget::present() - Swapachain out of date or suboptimal! Resetting...");
+         vkDeviceWaitIdle(GFXVK->getVKLogicalDevice());
+         resetSwapchain();
+      }
+      else
+      {
+         AssertFatal(false, "GFXVulkanWindowTarget::present() - Failed to present the graphics queue!");
+      }
+   }
    return true;
 }

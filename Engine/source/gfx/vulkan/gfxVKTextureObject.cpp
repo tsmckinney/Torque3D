@@ -26,11 +26,13 @@
 #include "gfx/gfxDevice.h"
 #include "gfx/gfxTextureManager.h"
 
-GFXVulkanTextureObject::GFXVulkanTextureObject(GFXDevice * aDevice, GFXTextureProfile *profile) :
+GFXVulkanTextureObject::GFXVulkanTextureObject(GFXDevice * aDevice, GFXTextureProfile *profile, const U32 arraySize) :
    GFXTextureObject(aDevice, profile) 
 {
+   isManaged = false;
    mProfile = profile;
    mTextureSize.set( 0, 0, 0 );
+   mArraySize = arraySize;
 }
 
 GFXVulkanTextureObject::~GFXVulkanTextureObject() 
@@ -46,11 +48,89 @@ void GFXVulkanTextureObject::pureVirtualCrash()
 
 GFXLockedRect* GFXVulkanTextureObject::lock(U32 mipLevel, RectI* inRect, U32 faceIndex)
 {
+   AssertFatal(!mLocked, "GFXVulkanTextureObject::lock - Texture is already locked!");
+   AssertFatal(faceIndex < 6 || !isCubeMap(), "GFXVulkanTextureObject::lock - Invalid cubemap face index!");
+
+   // Ensure staging texture exists and matches size
+   if (!mStagingTex.isValid() ||
+      mStagingTex->getWidth() != getWidth() ||
+      mStagingTex->getHeight() != getHeight() ||
+      mStagingTex->getDepth() != getDepth())
+   {
+      mStagingTex.set(getWidth(), getHeight(), mFormat, &GFXSystemMemTextureProfile,
+         avar("%s() - stagingTex", __FUNCTION__));
+   }
+
+   void* mapInfo;
+   dMemset(mapInfo, 0, mipLevel + faceIndex * getMipLevels());
+
+   mRowPitch = mipLevel + faceIndex * getMipLevels();
+
+   GFXVulkanTextureObject* staging = (GFXVulkanTextureObject*)&(*mStagingTex);
+   AssertFatal(vmaMapMemory(GFXVK->getVKAllocator(), *staging->mTexture.allocation, &mapInfo) == VK_SUCCESS,
+      "GFXVulkanTextureObject::lock() - Unable to lock texture object!");
+
+   const bool is3D = mStagingTex->getDepth() != 0;
+   const U32 width = mTextureSize.x >> mipLevel;
+   const U32 height = mTextureSize.y >> mipLevel;
+   const U32 depth = is3D ? mTextureSize.z >> mipLevel : 1;
+   U32 offset = 0;
+
+   if (inRect)
+   {
+      AssertFatal(inRect->point.x + inRect->extent.x <= width, "GFXVulkanTextureObject::lock - Invalid lock rect width!");
+      AssertFatal(inRect->point.y + inRect->extent.y <= height, "GFXVulkanTextureObject::lock - Invalid lock rect height!");
+
+      /*mLockBox.top = inRect->point.y;
+      mLockBox.left = inRect->point.x;
+      mLockBox.right = inRect->point.x + inRect->extent.x;
+      mLockBox.bottom = inRect->point.y + inRect->extent.y;
+      mLockBox.back = depth;
+      mLockBox.front = 0;*/
+
+      //calculate offset
+      offset = inRect->point.x * getFormatByteSize() + inRect->point.y * mRowPitch;
+   }
+   else
+   {
+      /*mLockBox.top = 0;
+      mLockBox.left = 0;
+      mLockBox.right = width;
+      mLockBox.bottom = height;
+      mLockBox.back = depth;
+      mLockBox.front = 0;*/
+
+   }
+
+   mLocked = true;
+   //mLockRect.pBits = static_cast<U8*>(mapInfo.pData) + offset;
+   //mLockRect.Pitch = mRowPitch;
+
+   //return reinterpret_cast<GFXLockedRect*>(&mLockRect);
    return NULL;
 }
 
 void GFXVulkanTextureObject::unlock(U32 mipLevel, U32 faceIndex)
 {
+   AssertFatal(mLocked, "GFXD3D11TextureObject::unlock - Texture is not locked!");
+   AssertFatal(faceIndex < 6 || !isCubeMap(), "Invalid cubemap face index!");
+
+   GFXVulkanTextureObject* staging = (GFXVulkanTextureObject*)&(*mStagingTex);
+
+   vmaUnmapMemory(GFXVK->getVKAllocator(), *staging->mTexture.allocation);
+
+   // Copy from staging back to GPU texture
+   /*D3D11DEVICECONTEXT->CopySubresourceRegion(
+      mD3DTexture.Get(),
+      mLockedSubresource,
+      0, 0, 0,
+      staging->getResource(),
+      mLockedSubresource,
+      &mLockBox
+   );*/
+
+   mRowPitch = 0;
+   mLocked = false;
 }
 
 bool GFXVulkanTextureObject::copyToBmp(GBitmap*)

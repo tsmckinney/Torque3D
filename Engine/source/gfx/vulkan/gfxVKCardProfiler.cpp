@@ -51,7 +51,7 @@ void GFXVulkanCardProfiler::findPhysicalDevice(VkSurfaceKHR surface)
    U32 deviceCount = 0;
    VkInstance instance = GFXVK->getVKInstance();
    vkEnumeratePhysicalDevices(instance, &deviceCount, NULL);
-   AssertFatal(deviceCount > 0, "GFXVulkanCardProfiler: No graphics cards supporting Vulkan were found on this machine!");
+   AssertFatal(deviceCount > 0, "GFXVulkanCardProfiler::findPhysicalDevice - No graphics cards supporting Vulkan were found on this machine!");
    Vector<VkPhysicalDevice> devices;
    devices.setSize(deviceCount);
    vkEnumeratePhysicalDevices(instance, &deviceCount, devices.address());

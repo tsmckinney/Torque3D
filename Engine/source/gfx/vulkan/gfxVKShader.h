@@ -148,7 +148,7 @@ public:
 
    // GFXResource
    const String describeSelf() const override;
-   void zombify() override {}
+   void zombify() override;
    void resurrect() override {}
 
 private:
@@ -157,6 +157,7 @@ private:
 
    WeakRefPtr<GFXVulkanShader> mShader;
    BufferMap mBufferMap;
+   ConstantBuffer mSharedBuffer;
 
    template<typename ConstType>
    void internalSet(GFXShaderConstHandle* handle, const ConstType& param);
@@ -175,6 +176,8 @@ public:
 
    GFXVulkanShader(GFXVulkanDevice* device);
    virtual ~GFXVulkanShader();
+   void clearShaders();
+
 
    /// @name GFXShader interface
    /// @{
@@ -198,8 +201,11 @@ public:
    const String describeSelf() const override;
    /// @}
 
-   /// Activates this shader in the GL context.
+   /// Activates this shader in the Vulkan context.
    void useProgram();
+
+   VkPipeline& getGraphicsPipeline() { return mGraphicsPipeline; }
+   VkPipelineLayout& getPipelineLayout() { return mPipelineLayout; }
 
 protected:
    bool _init() override;
@@ -209,8 +215,6 @@ protected:
       GFXShaderStage stage,
       const Vector<GFXShaderMacro>& macros,
       glslang::TProgram* program);
-
-   void clearShaders();
 
    void initConstantDescs();
    void initHandles();
@@ -232,6 +236,12 @@ protected:
    Vector<VkPipelineShaderStageCreateInfo> mVKShaderStages;
    VkPipelineLayout mPipelineLayout = VK_NULL_HANDLE;
    VkPipeline mGraphicsPipeline = VK_NULL_HANDLE; // We're considering this to be our OpenGL program equivalent; it manages a lot of the same things, and then some.
+
+   VkDescriptorSetLayoutBinding mUniformStorageInfo{};
+   VkDescriptorSetLayout mUniformStorageLayout = VK_NULL_HANDLE;
+   VkDescriptorPool mUniformStoragePool = VK_NULL_HANDLE;
+   std::vector<VkDescriptorSet> mUniformStorage;
+   Vector<VkDescriptorBufferInfo> mUniformStorageBuffer{};
    /// @}
 
    /// @name Internal glslang handles used for parsing shaders
@@ -245,6 +255,7 @@ protected:
    U8* mGlobalConstBuffer;
 
    Vector<GFXShaderConstDesc> mShaderConsts;
+   
 
    HandleMap mHandles;
    BufferMap mBuffers;

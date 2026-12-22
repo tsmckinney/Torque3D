@@ -93,7 +93,8 @@ public:
    S32 samplerReg = -1;          // sampler register.
    U32 offset = 0;               // offset for vars
    U32 size = 0;                 // size of buffer/type
-   GFXShaderStage shaderStage = VERTEX_SHADER;   // only used dx side.not wasting a bit for an unknown?
+   U32 location = 0;             // uniform location. only used on vulkan side for now.
+   GFXShaderStage shaderStage = VERTEX_SHADER;   // only used dx side. not wasting a bit for an unknown?
 };
 
 /// This is an opaque handle used by GFXShaderConstBuffer clients to set individual shader constants.

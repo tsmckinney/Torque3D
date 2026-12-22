@@ -40,6 +40,12 @@ GFXVulkanPrimitiveBuffer::GFXVulkanPrimitiveBuffer(GFXDevice* device, U32 indexC
    mLockedBuffer = NULL;
 }
 
+GFXVulkanPrimitiveBuffer::~GFXVulkanPrimitiveBuffer()
+{
+   //Con::printf("Destroyed primitive buffer: %s", mVKIndexBuffer.allocInfo.pName);
+   vmaDestroyBuffer(GFXVK->getVKAllocator(), mVKIndexBuffer.buffer, mVKIndexBuffer.allocation);
+}
+
 void GFXVulkanPrimitiveBuffer::lock(U32 indexStart, U32 indexEnd, void **indexPtr)
 {
    AssertFatal(!mLocked, "GFXVulkanPrimitiveBuffer::lock - Can't lock a primitive buffer more than once!");
@@ -58,13 +64,13 @@ void GFXVulkanPrimitiveBuffer::lock(U32 indexStart, U32 indexEnd, void **indexPt
 
    case GFXBufferTypeVolatile:
       // Get our range now...
-      AssertFatal(indexStart == 0, "Cannot get a subrange on a volatile buffer.");
-      AssertFatal(indexEnd < GFX_MAX_DYNAMIC_INDICES, "Cannot get more than GFX_MAX_DYNAMIC_INDICES in a volatile buffer. Up the constant!");
+      AssertFatal(indexStart == 0, "GFXVulkanPrimitiveBuffer::lock - Cannot get a subrange on a volatile buffer.");
+      AssertFatal(indexEnd < GFX_MAX_DYNAMIC_INDICES, "GFXVulkanPrimitiveBuffer::lock - Cannot get more than GFX_MAX_DYNAMIC_INDICES in a volatile buffer. Up the constant!");
 
       // Get the primtive buffer
       mVolatileBuffer = GFXVK->mDynamicPB;
 
-      AssertFatal(mVolatileBuffer, "GFXD3D11PrimitiveBuffer::lock - No dynamic primitive buffer was available!");
+      AssertFatal(mVolatileBuffer, "GFXVulkanPrimitiveBuffer::lock - No dynamic primitive buffer was available!");
 
       // We created the pool when we requested this volatile buffer, so assume it exists...
       if (mVolatileBuffer->mIndexCount + indexEnd > GFX_MAX_DYNAMIC_INDICES)
@@ -101,7 +107,7 @@ void GFXVulkanPrimitiveBuffer::lock(U32 indexStart, U32 indexEnd, void **indexPt
       void* pIndexData;
 
       AssertFatal(vmaMapMemory(GFXVK->getVKAllocator(), mVKIndexBuffer.allocation, &pIndexData) == VK_SUCCESS,
-         "GFXVulkanVertexBuffer::lock() - Unable to lock vertex buffer!");
+         "GFXVulkanVertexBuffer::lock - Unable to lock vertex buffer!");
 
       *indexPtr = (U8*)pIndexData + (indexStart * sizeof(U16));
    }
@@ -135,9 +141,9 @@ void GFXVulkanPrimitiveBuffer::unlock()
 
       // First check the guard areas for overwrites.
       AssertFatal(dMemcmp(mDebugGuardBuffer, _PBGuardString, guardSize) == 0,
-         "GFXD3D11PrimitiveBuffer::unlock - Caught lock memory underrun!");
+         "GFXVulkanPrimitiveBuffer::unlock - Caught lock memory underrun!");
       AssertFatal(dMemcmp(mDebugGuardBuffer + mLockedSize + guardSize, _PBGuardString, guardSize) == 0,
-         "GFXD3D11PrimitiveBuffer::unlock - Caught lock memory overrun!");
+         "GFXVulkanPrimitiveBuffer::unlock - Caught lock memory overrun!");
 
       // Copy the debug content down to the real PB.
       dMemcpy(mLockedBuffer, mDebugGuardBuffer + guardSize, mLockedSize);
@@ -174,12 +180,36 @@ void GFXVulkanPrimitiveBuffer::unlock()
 
 void GFXVulkanPrimitiveBuffer::prepare()
 {
+   vkCmdBindIndexBuffer(GFXVK->getVKActiveCommandBuffer(), mVKIndexBuffer.buffer, mIndexStart, VK_INDEX_TYPE_UINT16);
 }
 
 void GFXVulkanPrimitiveBuffer::zombify()
 {
+   if (mBufferType == GFXBufferTypeStatic || mBufferType == GFXBufferTypeImmutable)
+      return;
+
+   AssertFatal(!mLocked, "GFXVulkanPrimitiveBuffer::zombify - Cannot zombify a locked buffer!");
+
+   //Con::printf("Zombified primitive buffer: %s", mVKIndexBuffer.allocInfo.pName);
+   vmaDestroyBuffer(GFXVK->getVKAllocator(), mVKIndexBuffer.buffer, mVKIndexBuffer.allocation);
 }
 
 void GFXVulkanPrimitiveBuffer::resurrect()
 {
+   VkDeviceSize byteWidth = sizeof(U16) * mIndexCount;
+
+   VkBufferCreateInfo bufferCI{};
+   bufferCI.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+   bufferCI.size = byteWidth;
+   bufferCI.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+
+   VmaAllocationCreateInfo vBufferAllocCI{};
+   vBufferAllocCI.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+   vBufferAllocCI.usage = VMA_MEMORY_USAGE_AUTO;
+
+   AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &bufferCI, &vBufferAllocCI, &mVKIndexBuffer.buffer, &mVKIndexBuffer.allocation, &mVKIndexBuffer.allocInfo) == VK_SUCCESS,
+      "GFXVulkanPrimitiveBuffer::resurrect() - Failed to reallocate dynamic index buffer!");
+   vmaSetAllocationName(GFXVK->getVKAllocator(), mVKIndexBuffer.allocation, String::ToString("Primitive buffer %x", this).c_str());
+   vmaGetAllocationInfo(GFXVK->getVKAllocator(), mVKIndexBuffer.allocation, &mVKIndexBuffer.allocInfo);
+   //Con::printf("Resurrected primitive buffer: %s", mVKIndexBuffer.allocInfo.pName);
 }

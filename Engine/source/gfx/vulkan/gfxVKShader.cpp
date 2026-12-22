@@ -117,7 +117,7 @@ static U32 shaderConstTypeSize(GFXShaderConstType type)
    case GFXSCT_Float4x4:
       return 64;
    default:
-      AssertFatal(false, "shaderConstTypeSize - Unrecognized constant type");
+      AssertFatal(false, "shaderConstTypeSize - Unrecognized constant type!");
       return 0;
    }
 }
@@ -126,11 +126,40 @@ GFXVulkanShaderConstBuffer::GFXVulkanShaderConstBuffer(GFXVulkanShader* shader)
 {
    mShader = shader;
    mWasLost = true;
+   for (U32 i = 0; i < mShader.getPointer()->mUniformStorageInfo.descriptorCount; i++)
+   {
+      ConstantBuffer buffer;
+      if (mBufferMap.tryGetValue(i, buffer)) {
+         mShader.getPointer()->mUniformStorageBuffer[i].buffer = mBufferMap[i].bufHandle.buffer;
+         mShader.getPointer()->mUniformStorageBuffer[i].offset = 0;
+         mShader.getPointer()->mUniformStorageBuffer[i].range = GFXVK->getVKPipelineInterface().mActiveVertexInputState->pVertexBindingDescriptions->stride;
+      }
+   }
 }
 
 GFXVulkanShaderConstBuffer::~GFXVulkanShaderConstBuffer()
 {
-   if (mShader)
+   for (auto& pair : mBufferMap) {
+      if (pair.value.bufHandle.buffer != nullptr && (dStrstr(pair.value.bufHandle.allocInfo.pName, "Device buffer") != NULL || dStrstr(pair.value.bufHandle.allocInfo.pName, "Shader constant buffer") != NULL))
+      {
+         const char* name = pair.value.bufHandle.allocInfo.pName;
+         if (dStrstr(pair.value.bufHandle.allocInfo.pName, "Device buffer") != NULL)
+         {
+            for (GFXVulkanDevice::DeviceBufferMap::Iterator i = GFXVK->mDeviceBufferMap.begin(); i != GFXVK->mDeviceBufferMap.end();)
+            {
+               if (i->value.allocInfo.pName == name) {
+                  GFXVK->mDeviceBufferMap.erase(i);
+               }
+               i++;
+            }
+         }
+         //Con::printf("Destroyed shader buffer: %s", pair.value.bufHandle.allocInfo.pName);
+         vmaDestroyBuffer(GFXVK->getVKAllocator(), pair.value.bufHandle.buffer, pair.value.bufHandle.allocation);
+      }
+      delete[] pair.value.data;
+   }
+   mBufferMap.clear();
+   if (mShader && GFX)
       mShader->_unlinkBuffer(this);
 }
 
@@ -139,7 +168,7 @@ void GFXVulkanShaderConstBuffer::internalSet(GFXShaderConstHandle* handle, const
 {
    AssertFatal(handle, "GFXVulkanShaderConstBuffer::internalSet - Handle is NULL!");
    AssertFatal(handle->isValid(), "GFXVulkanShaderConstBuffer::internalSet - Handle is not valid!");
-   AssertFatal(dynamic_cast<GFXVulkanShaderConstHandle*>(handle), "GFXVulkanShaderConstBuffer::set - Incorrect const buffer type");
+   AssertFatal(dynamic_cast<GFXVulkanShaderConstHandle*>(handle), "GFXVulkanShaderConstBuffer::set - Incorrect const buffer type.");
 
    GFXVulkanShaderConstHandle* _vkHandle = static_cast<GFXVulkanShaderConstHandle*>(handle);
    AssertFatal(mShader == _vkHandle->mShader, "GFXVulkanShaderConstBuffer::set - Should only set handles which are owned by our shader");
@@ -147,7 +176,7 @@ void GFXVulkanShaderConstBuffer::internalSet(GFXShaderConstHandle* handle, const
    U8* basePointer;
    if (!_vkHandle->mUBOUniform)
    {
-      basePointer = mBufferMap[-1].data;
+      basePointer = mSharedBuffer.data;
    }
    else
    {
@@ -222,7 +251,7 @@ void GFXVulkanShaderConstBuffer::internalSet(GFXShaderConstHandle* handle, const
 {
    AssertFatal(handle, "GFXVulkanShaderConstBuffer::internalSet - Handle is NULL!");
    AssertFatal(handle->isValid(), "GFXVulkanShaderConstBuffer::internalSet - Handle is not valid!");
-   AssertFatal(dynamic_cast<GFXVulkanShaderConstHandle*>(handle), "GFXVulkanShaderConstBuffer::set - Incorrect const buffer type");
+   AssertFatal(dynamic_cast<GFXVulkanShaderConstHandle*>(handle), "GFXVulkanShaderConstBuffer::set - Incorrect const buffer type.");
 
    GFXVulkanShaderConstHandle* _vkHandle = static_cast<GFXVulkanShaderConstHandle*>(handle);
    AssertFatal(mShader == _vkHandle->mShader, "GFXVulkanShaderConstBuffer::set - Should only set handles which are owned by our shader");
@@ -231,7 +260,7 @@ void GFXVulkanShaderConstBuffer::internalSet(GFXShaderConstHandle* handle, const
    U8* basePointer;
    if (!_vkHandle->mUBOUniform)
    {
-      basePointer = mBufferMap[-1].data;
+      basePointer = mSharedBuffer.data;
    }
    else
    {
@@ -290,7 +319,7 @@ void GFXVulkanShaderConstBuffer::set(GFXShaderConstHandle* handle, const MatrixF
 {
    AssertFatal(handle, "GFXVulkanShaderConstBuffer::set - Handle is NULL!");
    AssertFatal(handle->isValid(), "GFXVulkanShaderConstBuffer::set - Handle is not valid!");
-   AssertFatal(dynamic_cast<GFXVulkanShaderConstHandle*>(handle), "GFXVulkanShaderConstBuffer::set - Incorrect const buffer type");
+   AssertFatal(dynamic_cast<GFXVulkanShaderConstHandle*>(handle), "GFXVulkanShaderConstBuffer::set - Incorrect const buffer type.");
 
    GFXVulkanShaderConstHandle* _vkHandle = static_cast<GFXVulkanShaderConstHandle*>(handle);
    AssertFatal(mShader == _vkHandle->mShader, "GFXVulkanShaderConstBuffer::set - Should only set handles which are owned by our shader");
@@ -299,7 +328,7 @@ void GFXVulkanShaderConstBuffer::set(GFXShaderConstHandle* handle, const MatrixF
    U8* basePointer;
    if (!_vkHandle->mUBOUniform)
    {
-      basePointer = mBufferMap[-1].data;
+      basePointer = mSharedBuffer.data;
    }
    else
    {
@@ -342,7 +371,7 @@ void GFXVulkanShaderConstBuffer::set(GFXShaderConstHandle* handle, const MatrixF
       break;
    }
    default:
-      AssertFatal(false, "GFXVulkanShaderConstBuffer::set - Invalid matrix type");
+      AssertFatal(false, "GFXVulkanShaderConstBuffer::set - Invalid matrix type!");
       break;
    }
 }
@@ -359,7 +388,7 @@ void GFXVulkanShaderConstBuffer::set(GFXShaderConstHandle* handle, const MatrixF
    U8* basePointer;
    if (!_vkHandle->mUBOUniform)
    {
-      basePointer = mBufferMap[-1].data;
+      basePointer = mSharedBuffer.data;
    }
    else
    {
@@ -387,18 +416,21 @@ void GFXVulkanShaderConstBuffer::activate(GFXVulkanShaderConstBuffer* prevShader
 {
    PROFILE_SCOPE(GFXVulkanShaderConstBuffer_activate);
 
-   for (BufferMap::Iterator i = mBufferMap.begin(); i != mBufferMap.end(); ++i)
+   BufferMap lastBufferMap = mBufferMap;
+
+   for (BufferMap::Iterator i = lastBufferMap.begin(); i != lastBufferMap.end(); ++i)
    {
       const S32 thisBufferDesc = i->key;
 
       // set the global buffer differently
       if (thisBufferDesc == -1)
       {
-         mShader->setConstantsFromBuffer(mBufferMap[-1].data);
+         ConstantBuffer data = mSharedBuffer;
+         mShader->setConstantsFromBuffer(mSharedBuffer.data);
          continue;
       }
 
-      ConstantBuffer thisBuff = i->value;
+      ConstantBuffer& thisBuff = i->value;
 
       if (prevShaderBuffer && prevShaderBuffer != this)
       {
@@ -443,12 +475,40 @@ void GFXVulkanShaderConstBuffer::activate(GFXVulkanShaderConstBuffer* prevShader
          VmaAllocationCreateInfo uboAllocCI{};
          uboAllocCI.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
          uboAllocCI.usage = VMA_MEMORY_USAGE_AUTO;
-         AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &uboCI, &uboAllocCI, &thisBuff.bufHandle.buffer, &thisBuff.bufHandle.allocation, &thisBuff.bufHandle.allocInfo), "GFXVulkanDevice::getDeviceBuffer - Failed to allocate shader constant buffer!");
+         AssertFatal(vmaCreateBuffer(GFXVK->getVKAllocator(), &uboCI, &uboAllocCI, &thisBuff.bufHandle.buffer, &thisBuff.bufHandle.allocation, &thisBuff.bufHandle.allocInfo) == VK_SUCCESS, 
+            "GFXVulkanShaderConstBuffer::activate - Failed to allocate shader constant buffer!");
 
          memcpy((thisBuff.bufHandle.allocInfo).pMappedData, thisBuff.data, uboSize);
+         vmaSetAllocationName(GFXVK->getVKAllocator(), thisBuff.bufHandle.allocation, String::ToString("Shader constant buffer %x for shader %s", thisBuff.bufHandle, mShader.getPointer()->mPixelFile.getFileName().c_str()).c_str());
+         vmaGetAllocationInfo(GFXVK->getVKAllocator(), thisBuff.bufHandle.allocation, &thisBuff.bufHandle.allocInfo);
+         //Con::printf("Created shader buffer: %s", thisBuff.bufHandle.allocInfo.pName);
       }
    }
-
+   for (auto& pair : mBufferMap) {
+      if (pair.value.bufHandle.buffer != nullptr && (dStrstr(pair.value.bufHandle.allocInfo.pName, "Device buffer") != NULL || dStrstr(pair.value.bufHandle.allocInfo.pName, "Shader constant buffer") != NULL))
+      {
+         const char* name = pair.value.bufHandle.allocInfo.pName;
+         if (dStrstr(pair.value.bufHandle.allocInfo.pName, "Device buffer") != NULL)
+         {
+            for (GFXVulkanDevice::DeviceBufferMap::Iterator i = GFXVK->mDeviceBufferMap.begin(); i != GFXVK->mDeviceBufferMap.end();)
+            {
+               if (i->value.allocInfo.pName == name) {
+                  GFXVK->mDeviceBufferMap.erase(i);
+                  i++;
+               }
+               else {
+                  i++;
+               }
+            }
+         }
+         //Con::printf("Destroyed shader buffer: %s", pair.value.bufHandle.allocInfo.pName);
+         vmaDestroyBuffer(GFXVK->getVKAllocator(), pair.value.bufHandle.buffer, pair.value.bufHandle.allocation);
+      }
+      pair.value.data = nullptr;
+   }
+   mBufferMap.clear(); // Clear the map
+  
+   mBufferMap = lastBufferMap;
    mWasLost = false;
 }
 
@@ -460,9 +520,9 @@ void GFXVulkanShaderConstBuffer::addBuffer(const GFXShaderConstDesc desc)
       // we dont create a bufferhandle for this one.
       U8* buf = new U8[desc.size];
       dMemset(buf, 0, desc.size);
-      mBufferMap[-1].data = buf;
-      mBufferMap[-1].size = desc.size;
-      mBufferMap[-1].isDirty = true;
+      mSharedBuffer.data = buf;
+      mSharedBuffer.size = desc.size;
+      mSharedBuffer.isDirty = true;
    }
    else
    {
@@ -481,13 +541,55 @@ const String GFXVulkanShaderConstBuffer::describeSelf() const
    return String();
 }
 
+void GFXVulkanShaderConstBuffer::zombify()
+{
+   for (auto& pair : mBufferMap) {
+      if (pair.value.bufHandle.buffer != nullptr && (dStrstr(pair.value.bufHandle.allocInfo.pName, "Device buffer") != NULL || dStrstr(pair.value.bufHandle.allocInfo.pName, "Shader constant buffer") != NULL))
+      {
+         const char* name = pair.value.bufHandle.allocInfo.pName;
+         if (dStrstr(pair.value.bufHandle.allocInfo.pName, "Device buffer") != NULL)
+         {
+            for (GFXVulkanDevice::DeviceBufferMap::Iterator i = GFXVK->mDeviceBufferMap.begin(); i != GFXVK->mDeviceBufferMap.end();)
+            {
+               if (i->value.allocInfo.pName == name) {
+                  GFXVK->mDeviceBufferMap.erase(i);
+               }
+               i++;
+            }
+         }
+         //Con::printf("Destroyed shader buffer: %s", pair.value.bufHandle.allocInfo.pName);
+         vmaDestroyBuffer(GFXVK->getVKAllocator(), pair.value.bufHandle.buffer, pair.value.bufHandle.allocation);
+      }
+      pair.value.data = nullptr;
+   }
+   mBufferMap.clear();
+}
+
 void GFXVulkanShaderConstBuffer::onShaderReload(GFXVulkanShader* shader)
 {
-   AssertFatal(shader == mShader, "GFXVulkanShaderConstBuffer::onShaderReload, mismatched shaders!");
+   AssertFatal(shader == mShader, "GFXVulkanShaderConstBuffer::onShaderReload - Mismatched shaders!");
 
    for (auto& pair : mBufferMap) {
-      vmaDestroyBuffer(GFXVK->getVKAllocator(), pair.value.bufHandle.buffer, pair.value.bufHandle.allocation);
-      delete[] pair.value.data;
+      if (pair.value.bufHandle.buffer != nullptr)
+      {
+         const char* name = pair.value.bufHandle.allocInfo.pName;
+         if (dStrstr(pair.value.bufHandle.allocInfo.pName, "Device buffer") != NULL)
+         {
+            for (GFXVulkanDevice::DeviceBufferMap::Iterator i = GFXVK->mDeviceBufferMap.begin(); i != GFXVK->mDeviceBufferMap.end();)
+            {
+               if (i->value.allocInfo.pName == name) {
+                  GFXVK->mDeviceBufferMap.erase(i);
+                  i++;
+               }
+               else {
+                  i++;
+               }
+            }
+         }
+         //Con::printf("Destroyed shader buffer: %s", pair.value.bufHandle.allocInfo.pName);
+         vmaDestroyBuffer(GFXVK->getVKAllocator(), pair.value.bufHandle.buffer, pair.value.bufHandle.allocation);
+      }
+      pair.value.data = nullptr;
    }
    mBufferMap.clear(); // Clear the map
 
@@ -511,15 +613,27 @@ GFXVulkanShader::GFXVulkanShader(GFXVulkanDevice* device) :
    mGLSLGeometryShader(nullptr)
 {
    mProgram = new glslang::TProgram();
-   AssertFatal(glslang::InitializeProcess(), "GFXVulkanShader::GFXVulkanShader - Could not initialize glslang!");
+   AssertFatal(glslang::InitializeProcess(), "GFXVulkanShader - Could not initialize glslang!");
 }
 
 GFXVulkanShader::~GFXVulkanShader()
 {
-   GFXVK->getVKPipelineInterface().destroyPipeline(mGraphicsPipeline, mPipelineLayout);
-   clearShaders();
-   for (auto& pair : mHandles) {
-      if (pair.value != nullptr) {
+   if (GFXVK->getVKInstance() != nullptr && mGraphicsPipeline != VK_NULL_HANDLE)
+   {
+      vkDeviceWaitIdle(GFXVK->getVKLogicalDevice());
+      clearShaders();
+   }
+   Vector<GFXShaderConstBuffer*>::iterator biter = mActiveBuffers.begin();
+   while(biter != mActiveBuffers.end()) {
+      ((GFXVulkanShaderConstBuffer*)(*biter))->zombify();
+      mActiveBuffers.erase(biter);
+      biter = mActiveBuffers.begin();
+   }
+   mActiveBuffers.clear();
+   for (auto& pair : mHandles)
+   {
+      if (pair.value != nullptr)
+      {
          delete pair.value;
          pair.value = nullptr;
       }
@@ -537,10 +651,21 @@ void GFXVulkanShader::clearShaders()
    //glDeleteShader(mVertexShader);
    //glDeleteShader(mPixelShader);
    //glDeleteShader(mGeometryShader);
-   vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), mPipelineLayout, nullptr);
+   if (!GFXVK->canCurrentlyRender())
+   {
+      GFXVK->getVKPipelineInterface().destroyPipeline(mGraphicsPipeline, mPipelineLayout);
+   }
    vkDestroyShaderModule(GFXVK->getVKLogicalDevice(), mVKVertexShader, nullptr);
    vkDestroyShaderModule(GFXVK->getVKLogicalDevice(), mVKPixelShader, nullptr);
    vkDestroyShaderModule(GFXVK->getVKLogicalDevice(), mVKGeometryShader, nullptr);
+   if (mUniformStoragePool != VK_NULL_HANDLE)
+   {
+      vkDestroyDescriptorPool(GFXVK->getVKLogicalDevice(), mUniformStoragePool, nullptr);
+   }
+   if (mUniformStorageLayout != VK_NULL_HANDLE)
+   {
+      vkDestroyDescriptorSetLayout(GFXVK->getVKLogicalDevice(), mUniformStorageLayout, nullptr);
+   }
    mVKShaderStages.clear();
 }
 
@@ -805,11 +930,10 @@ bool GFXVulkanShader::_init()
 
    GFXVK->getVKPipelineInterface().mShaderStages = mVKShaderStages;
 
-   VkDescriptorSetLayoutBinding attribLayoutBinding{};
-   attribLayoutBinding.binding = 0;
-   attribLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-   attribLayoutBinding.descriptorCount = mProgram->getNumPipeInputs();
-   attribLayoutBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+   mUniformStorageInfo.binding = 0;
+   mUniformStorageInfo.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+   mUniformStorageInfo.descriptorCount = 0;
+   mUniformStorageInfo.stageFlags = shaderStages;
 
    // TODO: Reimplement this (and the CHECK_AARG macro in general) in Vulkan later!
    U32 activeAttribs = mProgram->getNumPipeInputs();
@@ -829,7 +953,7 @@ bool GFXVulkanShader::_init()
       *tempData.address() = "\0";
       // Check atributes
 
-      Vector<U32> attribLocations;
+      std::vector<U32> attribLocations;
       for (U32 i = 0; i < activeAttribs; i++)
       {
          U32 size = mProgram->getPipeInput(i).size;
@@ -865,7 +989,7 @@ bool GFXVulkanShader::_init()
       }
       for (auto attribLocation : attribLocations)
       {
-         AssertFatal(vAttribLocations.find_next(attribLocation) != *attribLocations.end(), "GFXVulkanShader::_init - Vertex input state does not correspond with the attributes provided!");
+         AssertFatal(vAttribLocations.find_next(attribLocation) != *vAttribLocations.end(), "GFXVulkanShader::_init - Vertex input state does not correspond with the attributes provided!");
       }
    }
 
@@ -895,20 +1019,43 @@ bool GFXVulkanShader::_init()
    }
 
    initConstantDescs();
-   initHandles();
 
    VkDescriptorSetLayoutCreateInfo descSetLayoutCI{};
    descSetLayoutCI.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
    descSetLayoutCI.bindingCount = 1;
-   descSetLayoutCI.pBindings = &attribLayoutBinding;
+   descSetLayoutCI.pBindings = &mUniformStorageInfo;
 
-   VkDescriptorSetLayout descSet;
-   AssertFatal(vkCreateDescriptorSetLayout(GFXVK->getVKLogicalDevice(), &descSetLayoutCI, nullptr, &descSet) == VK_SUCCESS, "GFXVulkanShader::init - Could not create a descriptor set layout!");
+   AssertFatal(vkCreateDescriptorSetLayout(GFXVK->getVKLogicalDevice(), &descSetLayoutCI, nullptr, &mUniformStorageLayout) == VK_SUCCESS,
+      "GFXVulkanShader::init - Could not create a descriptor set layout!");
+
+   VkDescriptorPoolSize uniformStorageSize{};
+   uniformStorageSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+   uniformStorageSize.descriptorCount = mUniformStorageInfo.descriptorCount;
+   VkDescriptorPoolCreateInfo uniformStoragePoolInfo{};
+   uniformStoragePoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+   uniformStoragePoolInfo.poolSizeCount = 1;
+   uniformStoragePoolInfo.pPoolSizes = &uniformStorageSize;
+   uniformStoragePoolInfo.maxSets = mUniformStorageInfo.descriptorCount;
+   AssertFatal(vkCreateDescriptorPool(GFXVK->getVKLogicalDevice(), &uniformStoragePoolInfo, nullptr, &mUniformStoragePool) == VK_SUCCESS,
+      avar("GFXVulkanShader::init - Could not establish a descriptor pool of size %d!", mUniformStorageInfo.descriptorCount));
+
+   std::vector<VkDescriptorSetLayout> layouts(mUniformStorageInfo.descriptorCount, mUniformStorageLayout);
+
+   VkDescriptorSetAllocateInfo descSetAllocInfo{};
+   descSetAllocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+   descSetAllocInfo.descriptorPool = mUniformStoragePool;
+   descSetAllocInfo.descriptorSetCount = mUniformStorageInfo.descriptorCount;
+   descSetAllocInfo.pSetLayouts = layouts.data();
+
+   mUniformStorage.resize(mUniformStorageInfo.descriptorCount);
+   AssertFatal(vkAllocateDescriptorSets(GFXVK->getVKLogicalDevice(), &descSetAllocInfo, mUniformStorage.data()) == VK_SUCCESS, "GFXVulkanShader::init - Could not allocate descriptor sets!");
+
+   initHandles();
 
    VkPipelineLayoutCreateInfo pipelineLayoutCI{};
    pipelineLayoutCI.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
    pipelineLayoutCI.setLayoutCount = 1;
-   pipelineLayoutCI.pSetLayouts = &descSet;
+   pipelineLayoutCI.pSetLayouts = &mUniformStorageLayout;
    AssertFatal(vkCreatePipelineLayout(GFXVK->getVKLogicalDevice(), &pipelineLayoutCI, nullptr, &mPipelineLayout) == VK_SUCCESS, "GFXVulkanShader::init - Could not generate a pipeline layout!");
 
    AssertFatal(GFXVK->getVKPipelineInterface().canGeneratePipeline(), "GFXVulkanShader::init - Missing required features for generating a graphics pipeline to use!");
@@ -916,7 +1063,14 @@ bool GFXVulkanShader::_init()
    GFXVK->getVKPipelineInterface().generatePipeline(mGraphicsPipeline, mPipelineLayout);
 
    // Bind our new pipeline.
-   //mDevice->setShader(this, false);
+   if (mDevice->canCurrentlyRender())
+   {
+      mDevice->setShader(this, false);
+   }
+   else 
+   {
+      mDevice->mCurrentShader = this;
+   }
 
    /*U32 binaryLength;
    //glGetProgramiv(mProgram, GL_PROGRAM_BINARY_LENGTH, &binaryLength);
@@ -958,7 +1112,7 @@ void GFXVulkanShader::initConstantDescs()
    // clear our vectors.
    mShaderConsts.clear();
 
-   U32 numUniforms = mProgram->getNumUniformVariables();
+   U32 numUniforms = mProgram->getNumLiveUniformVariables();
    U32 maxNameLength = 0;
    for (U32 i = 0; i < numUniforms; i++)
    {
@@ -978,7 +1132,7 @@ void GFXVulkanShader::initConstantDescs()
    // parse ubos first and add them to our table, same as in dx
    // this is required so that in the other uniform loop we dont add
    // a uniform that exists in a ubo again.
-   U32 numUBOS = mProgram->getNumUniformBlocks();
+   U32 numUBOS = mProgram->getNumLiveUniformBlocks();
    //glGetProgramiv(mProgram, GL_ACTIVE_UNIFORM_BLOCKS, &numUBOS);
    for (U32 i = 0; i < numUBOS; i++) 
    {
@@ -997,12 +1151,12 @@ void GFXVulkanShader::initConstantDescs()
       //glGetActiveUniformBlockiv(mProgram, i, GL_UNIFORM_BLOCK_BINDING, &uboBinding);
       U32 uboSize = mProgram->getUniformBlock(i).size;
       //glGetActiveUniformBlockiv(mProgram, i, GL_UNIFORM_BLOCK_DATA_SIZE, &uboSize);
-      U32 numUboUniforms = mProgram->getUniformBlock(i).numMembers;
+      U32 numUboUniforms = mProgram->getUniformBlock(i).numMembers - 1;
       //glGetActiveUniformBlockiv(mProgram, i, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS, &numUboUniforms);
       S32* indices = new S32[numUboUniforms];
-      for (U32 i = 0; i < numUboUniforms; i++)
+      for (U32 q = 0; q < numUboUniforms; q++)
       {
-         indices[i] = mProgram->getUniform(i).index;
+         indices[q] = mProgram->getUniform(q).index;
       }
       //glGetActiveUniformBlockiv(mProgram, i, GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES, indices);
 
@@ -1022,9 +1176,11 @@ void GFXVulkanShader::initConstantDescs()
          GFXShaderConstDesc varDesc;
 
          U32 uniformIndex = indices[j];
-         U32 size = mProgram->getUniform(i).size;
-         U32 type = mProgram->getUniform(i).glDefineType;
-         U32 offset = mProgram->getUniform(i).offset;
+         U32 size = mProgram->getUniform(j).size;
+         U32 type = mProgram->getUniform(j).glDefineType;
+         U32 offset = mProgram->getUniform(j).offset;
+         U32 loc = mProgram->getUniform(j).layoutLocation();
+         *uniformName.address() = mProgram->getUniform(j).name.c_str();
          //glGetActiveUniformsiv(mProgram, 1, (const GLuint*)&uniformIndex, GL_UNIFORM_OFFSET, &offset);
          //glGetActiveUniform(mProgram, uniformIndex, maxNameLength, NULL, &size, &type, uniformName);
 
@@ -1039,10 +1195,13 @@ void GFXVulkanShader::initConstantDescs()
          varDesc.constType = convertConstType(type);
          varDesc.size = shaderConstTypeSize(varDesc.constType) * size;
          varDesc.samplerReg = -1;
+         varDesc.location = loc;
 #ifdef VULKAN_DEBUG_SPEW
          Con::printf("Variable Name %s:, offset: %d, size: %d, constantDesc.Elements: %d", varDesc.name.c_str(), varDesc.offset, varDesc.size, varDesc.arraySize);
 #endif
          mShaderConsts.push_back(varDesc);
+         *uniformName.address() = "";
+         mUniformStorageInfo.descriptorCount++;
       }
    }
 
@@ -1060,6 +1219,7 @@ void GFXVulkanShader::initConstantDescs()
    //
       S32 size = mProgram->getUniform(i).size;
       U32 type = mProgram->getUniform(i).glDefineType;
+      U32 loc = mProgram->getUniform(i).layoutLocation();
       *uniformName.address() = mProgram->getUniform(i).name.c_str();
       //glGetActiveUniform(mProgram, i, maxNameLength, NULL, &size, &type, uniformName);
 
@@ -1075,6 +1235,8 @@ void GFXVulkanShader::initConstantDescs()
       desc.constType = convertConstType(type);
       desc.size = shaderConstTypeSize(desc.constType) * size;
       desc.samplerReg = -1;
+      desc.location = loc;
+      mUniformStorageInfo.descriptorCount++;
       mShaderConsts.push_back(desc);
    }
 }
@@ -1192,16 +1354,6 @@ void GFXVulkanShader::initHandles()
          if (dStrcmp(testName, desiredName) == 0)
          {
             obj = (glslang::TObjectReflection*) & mProgram->getUniform(index);
-         }
-      }
-      U32 numAttributes = mProgram->getNumPipeInputs();
-      for (U32 index = 0; index < numAttributes; index++)
-      {
-         const char* testName = mProgram->getPipeInput(index).name.c_str();
-         const char* desiredName = &desc.name.c_str()[1];
-         if (dStrcmp(testName, desiredName) == 0)
-         {
-            obj = (glslang::TObjectReflection*)&mProgram->getPipeInput(index);
          }
       }
       loc = obj != nullptr ? obj->layoutLocation() : -1;
@@ -1374,7 +1526,9 @@ GFXShaderConstHandle* GFXVulkanShader::getShaderConstHandle(const String& name)
 {
    HandleMap::Iterator i = mHandles.find(name);
    if (i != mHandles.end())
+   {
       return i->value;
+   }
    else
    {
       GFXVulkanShaderConstHandle* handle = new GFXVulkanShaderConstHandle(this);
@@ -1409,26 +1563,59 @@ void GFXVulkanShader::setConstantsFromBuffer(U8* buffer)
       if (handle->mInstancingConstant)
          continue;
 
+      auto globalBufferPlusOffset = mGlobalConstBuffer + handle->mDesc.offset;
+      auto localBufferPlusOffset = buffer + handle->mDesc.offset;
+
       // Don't set if the value has not be changed.
       if (dMemcmp(mGlobalConstBuffer + handle->mDesc.offset, buffer + handle->mDesc.offset, handle->getSize()) == 0)
          continue;
 
-      // Copy new value into our const buffer and set in GL.
+      // Copy new value into our const buffer.
       dMemcpy(mGlobalConstBuffer + handle->mDesc.offset, buffer + handle->mDesc.offset, handle->getSize());
 
       switch (handle->mDesc.constType)
       {
       case GFXSCT_Float:
       //   glUniform1fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
+      //   break;
       case GFXSCT_Float2:
       //   glUniform2fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
+      //   break;
       case GFXSCT_Float3:
       //   glUniform3fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
+      //   break;
       case GFXSCT_Float4:
       //   glUniform4fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
+         break;
+      case GFXSCT_Bool:
+      case GFXSCT_Int:
+         //   glUniform1iv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLint*)(mGlobalConstBuffer + handle->mDesc.offset));
+         //break;
+      case GFXSCT_Bool2:
+      case GFXSCT_Int2:
+         //   glUniform2iv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLint*)(mGlobalConstBuffer + handle->mDesc.offset));
+         //break;
+      case GFXSCT_Bool3:
+      case GFXSCT_Int3:
+         //   glUniform3iv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLint*)(mGlobalConstBuffer + handle->mDesc.offset));
+         //break;
+      case GFXSCT_Bool4:
+      case GFXSCT_Int4:
+         //   glUniform4iv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLint*)(mGlobalConstBuffer + handle->mDesc.offset));
+         //break;
+      case GFXSCT_Float2x2:
+         //   glUniformMatrix2fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
+         //break;
+      case GFXSCT_Float3x3:
+         //   glUniformMatrix3fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
+         //break;
+      case GFXSCT_Float4x3:
+         // NOTE: To save a transpose here we could store the matrix transposed (i.e. column major) in the constant buffer.
+         // See _mesa_uniform_matrix in the mesa source for the correct transpose algorithm for a 4x3 matrix.
+      //   glUniformMatrix4x3fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
+         //break;
+      case GFXSCT_Float4x4:
+         //   glUniformMatrix4fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
          break;
       case GFXSCT_Sampler:
       case GFXSCT_SamplerCube:
@@ -1437,38 +1624,8 @@ void GFXVulkanShader::setConstantsFromBuffer(U8* buffer)
       //   // Set sampler number on our program.
       //   glUniform1i(handle->mDesc.bindPoint, handle->mDesc.samplerReg);
          break;
-      case GFXSCT_Bool:
-      case GFXSCT_Int:
-      //   glUniform1iv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLint*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
-      case GFXSCT_Bool2:
-      case GFXSCT_Int2:
-      //   glUniform2iv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLint*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
-      case GFXSCT_Bool3:
-      case GFXSCT_Int3:
-      //   glUniform3iv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLint*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
-      case GFXSCT_Bool4:
-      case GFXSCT_Int4:
-      //   glUniform4iv(handle->mDesc.bindPoint, handle->mDesc.arraySize, (GLint*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
-      case GFXSCT_Float2x2:
-      //   glUniformMatrix2fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
-      case GFXSCT_Float3x3:
-      //   glUniformMatrix3fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
-      case GFXSCT_Float4x3:
-         // NOTE: To save a transpose here we could store the matrix transposed (i.e. column major) in the constant buffer.
-         // See _mesa_uniform_matrix in the mesa source for the correct transpose algorithm for a 4x3 matrix.
-      //   glUniformMatrix4x3fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
-      case GFXSCT_Float4x4:
-      //   glUniformMatrix4fv(handle->mDesc.bindPoint, handle->mDesc.arraySize, true, (GLfloat*)(mGlobalConstBuffer + handle->mDesc.offset));
-         break;
       default:
-         AssertFatal(0, "");
+         AssertFatal(0, "GFXVulkanShader::setConstantsFromBuffer - Unknown shader constant type found!");
          break;
       }
 
@@ -1491,12 +1648,22 @@ GFXShaderConstBufferRef GFXVulkanShader::allocConstBuffer()
 
 void GFXVulkanShader::useProgram()
 {
+   if (!mUniformStorage.empty())
+   {
+      vkCmdBindDescriptorSets(GFXVK->getVKActiveCommandBuffer(), VK_PIPELINE_BIND_POINT_GRAPHICS, mPipelineLayout, 0, 1, mUniformStorage.data(), 0, nullptr);
+   }
    vkCmdBindPipeline(GFXVK->getVKActiveCommandBuffer(), VK_PIPELINE_BIND_POINT_GRAPHICS, mGraphicsPipeline);
 }
 
 void GFXVulkanShader::zombify()
 {
+   vkDeviceWaitIdle(GFXVK->getVKLogicalDevice());
    clearShaders();
+   Vector<GFXShaderConstBuffer*>::iterator biter = mActiveBuffers.begin();
+   while (biter != mActiveBuffers.end()) {
+      ((GFXVulkanShaderConstBuffer*)(*biter))->zombify();
+      biter++;
+   }
 }
 
 char* GFXVulkanShader::_handleIncludes(const Torque::Path& path, FileStream* s)
@@ -1527,14 +1694,14 @@ char* GFXVulkanShader::_handleIncludes(const Torque::Path& path, FileStream* s)
       {
          U32 n = 0;
          while (dIsspace(*p)) ++p;
-         AssertFatal(*p == '"', "Bad #include directive");
+         AssertFatal(*p == '"', "GFXVulkanShader::_handleIncludes - Bad #include directive!");
          ++p;
          static char includeFile[256];
          while (*p != '"')
          {
-            AssertFatal(*p != 0, "Bad #include directive");
+            AssertFatal(*p != 0, "GFXVulkanShader::_handleIncludes - Bad #include directive!");
             includeFile[n++] = *p++;
-            AssertFatal(n < sizeof(includeFile), "#include directive too long");
+            AssertFatal(n < sizeof(includeFile), "GFXVulkanShader::_handleIncludes - #include directive was too long!");
          }
          ++p;
          includeFile[n] = 0;
@@ -1553,7 +1720,7 @@ char* GFXVulkanShader::_handleIncludes(const Torque::Path& path, FileStream* s)
             includePath = Torque::Path::CompressPath(includePath);
             if (!includeStream.open(includePath, Torque::FS::File::Read))
             {
-               AssertISV(false, avar("failed to open include '%s'.", includePath.getFullPath().c_str()));
+               AssertISV(false, avar("GFXVulkanShader::_handleIncludes - Failed to open include '%s'.", includePath.getFullPath().c_str()));
 
                if (smLogErrors)
                   Con::errorf("GFXVulkanShader::_handleIncludes - Failed to open include '%s'.",
@@ -1670,7 +1837,7 @@ bool GFXVulkanShader::_loadShaderFromStream(
    FileStream stream;
    if (!stream.open(path.getFullPath() + "_DEBUG", Torque::FS::File::Write))
    {
-      AssertISV(false, avar("GFXVulkanShader::initShader - failed to write debug shader '%s'.", path.getFullPath().c_str()));
+      AssertISV(false, avar("GFXVulkanShader::initShader - Failed to write debug shader '%s'.", path.getFullPath().c_str()));
    }
 
    for (S32 i = 0; i < buffers.size(); ++i)
@@ -1724,7 +1891,7 @@ bool GFXVulkanShader::initShader(glslang::TShader* shader,
    FileStream stream;
    if (!stream.open(file, Torque::FS::File::Read))
    {
-      AssertISV(false, avar("GFXVulkanShader::initShader - failed to open shader '%s'.", file.getFullPath().c_str()));
+      AssertISV(false, avar("GFXVulkanShader::initShader - Failed to open shader file '%s'.", file.getFullPath().c_str()));
 
       if (smLogErrors)
          Con::errorf("GFXVulkanShader::initShader - Failed to open shader file '%s'.",
@@ -1736,7 +1903,7 @@ bool GFXVulkanShader::initShader(glslang::TShader* shader,
    if (!_loadShaderFromStream(file, &stream, macros, buffers))
    {
       if (smLogErrors)
-         Con::errorf("GFXVulkanShader::initShader - unable to load shader from stream: '%s'.", file.getFullPath().c_str());
+         Con::errorf("GFXVulkanShader::initShader - Unable to load shader from stream: '%s'.", file.getFullPath().c_str());
       return false;
    }
    String buffer = "";
@@ -1774,7 +1941,7 @@ bool GFXVulkanShader::initShader(glslang::TShader* shader,
       }
       else 
       if (smLogWarnings)
-         Con::warnf("Shader stage %s: %s", file.getFullPath().c_str(), log);
+         Con::warnf("GFXVulkanShader::initShader - Some warnings appeared when compiling shader %s. They read: \n%s", file.getFullPath().c_str(), log);
    }
 
    //return compile != GL_FALSE;
@@ -1797,10 +1964,13 @@ U32 GFXVulkanShader::getAlignmentValue(const GFXShaderConstType constType) const
 
 const String GFXVulkanShader::describeSelf() const
 {
-   String ret;
+   String ret = "";
    ret += String::ToString("   Vertex Path: %s", mVertexFile.getFullPath().c_str());
    ret += String::ToString("   Pixel Path: %s", mPixelFile.getFullPath().c_str());
    ret += String::ToString("   Geometry Path: %s", mGeometryFile.getFullPath().c_str());
+   ret += String::ToString("   glslang Program: %x", mProgram);
+   ret += String::ToString("   Graphics Pipeline Layout: %x", mPipelineLayout);
+   ret += String::ToString("   Graphics Pipeline: %x", mGraphicsPipeline);
 
    return ret;
 }

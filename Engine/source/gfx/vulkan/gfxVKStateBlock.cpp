@@ -147,7 +147,8 @@ GFXVulkanStateBlock::GFXVulkanStateBlock(const GFXStateBlockDesc& desc) :
             samplerCreate.anisotropyEnable = true;
             samplerCreate.maxAnisotropy = ssd.maxAnisotropy;
          }
-         AssertFatal(vkCreateSampler(GFXVK->getVKLogicalDevice(), &samplerCreate, nullptr, &mSamplerObjects[i]) == VK_SUCCESS, "Failed to create sampler!");
+         AssertFatal(vkCreateSampler(GFXVK->getVKLogicalDevice(), &samplerCreate, nullptr, &mSamplerObjects[i]) == VK_SUCCESS, 
+            "GFXVulkanStateBlock - Failed to create sampler!");
 
          mSamplersMap[ssd] = mSamplerObjects[i];
       }

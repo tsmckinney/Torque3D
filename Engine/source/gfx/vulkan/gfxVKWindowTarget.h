@@ -36,8 +36,8 @@ class GFXVulkanSwapChain
 public:
    VkSwapchainKHR mSwapchain = VK_NULL_HANDLE;
    VkExtent2D mExtent{};
-   Vector<VkImage> mSwapImages;
-   Vector<VkImageView> mSwapImageViews;
+   std::vector<VkImage> mSwapImages;
+   std::vector<VkImageView> mSwapImageViews;
    Vector<VkFramebuffer> mSwapFramebuffers;
    VkImage mDepthImage = VK_NULL_HANDLE;
    VmaAllocation mDepthAlloc = VK_NULL_HANDLE;
@@ -87,7 +87,8 @@ public:
     void resetSwapchain();
 
     GFXDevice* mDevice;
-    GFXVulkanSwapChain mSwapchain;
+    GFXVulkanSwapChain mSwapchain{};
+    GFXVulkanSwapChain mLastSwapchain{};
     GFXFormat mDepthFormat = GFXFormatD32;
     VkRenderPass mMainRenderPass = VK_NULL_HANDLE;
 };

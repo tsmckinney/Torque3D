@@ -27,7 +27,16 @@
 
 //-----------------------------------------------------------------------------
 
-GFXTextureObject* GFXVulkanTextureManager::_createTextureObject( U32 height, 
+GFXVulkanTextureManager::GFXVulkanTextureManager()
+{
+}
+
+GFXVulkanTextureManager::~GFXVulkanTextureManager()
+{
+   SAFE_DELETE_ARRAY(mHashTable);
+}
+
+GFXTextureObject* GFXVulkanTextureManager::_createTextureObject( U32 height,
                                                       U32 width, 
                                                       U32 depth, 
                                                       GFXFormat format, 
@@ -49,7 +58,22 @@ GFXTextureObject* GFXVulkanTextureManager::_createTextureObject( U32 height,
         retTex = new GFXVulkanTextureObject( GFX, profile );
         retTex->registerResourceWithDevice( GFX );
     }
-    SAFE_DELETE( retTex->mBitmap );
-    retTex->mBitmap = new GBitmap(width, height);
+    _innerCreateTexture(retTex, height, width, depth, format, profile, numMipLevels, forceMips, antialiasLevel, arraySize);
     return retTex;
+}
+
+void GFXVulkanTextureManager::_innerCreateTexture(GFXVulkanTextureObject* obj, U32 height, U32 width, U32 depth, GFXFormat format, GFXTextureProfile* profile, U32 numMipLevels, bool forceMips, S32 antialiasLevel, U32 arraySize)
+{
+   obj->mProfile = profile;
+   obj->isManaged = false;
+   VkFormat vkTextureFormat = GFXVulkanTextureFormat[format];
+
+   SAFE_DELETE(obj->mBitmap);
+   obj->mBitmap = new GBitmap(width, height);
+
+   VkDeviceSize imageSize = width * height * 4;
+   if (depth > 0)
+   {
+      imageSize *= depth;
+   }
 }

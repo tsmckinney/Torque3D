@@ -68,7 +68,7 @@ void GFXVulkanVertexDecl::prepareVertexFormat() const
 void GFXVulkanVertexDecl::prepareBuffer_old(U32 stream, S32 mBuffer, S32 mDivisor) const
 {
    PROFILE_SCOPE(GFXVulkanVertexDecl_prepare);
-   AssertFatal(mFormat, "GFXGLVertexDecl - Not inited");
+   AssertFatal(mFormat, "GFXVulkanVertexDecl::prepareBuffer_old - Not inited");
 
    /*if( GFXGL->mCapabilities.vertexAttributeBinding )
       return;*/   
@@ -100,10 +100,10 @@ void GFXVulkanVertexDecl::prepareBuffer_old(U32 stream, S32 mBuffer, S32 mDiviso
 
 void GFXVulkanVertexDecl::updateActiveVertexAttrib(std::array<VkVertexInputAttributeDescription, Torque::VK_VertexAttrib_COUNT> attrs) const
 {
-   AssertFatal(mVertexAttribActiveMask, "GFXGLVertexDecl::updateActiveVertexAttrib - No vertex attribute are active");
+   AssertFatal(mVertexAttribActiveMask, "GFXVulkanVertexDecl::updateActiveVertexAttrib - No vertex attributes are active!");
    VkVertexInputBindingDescription* VKVertexBinding = new VkVertexInputBindingDescription{};
    VKVertexBinding->binding = 0;
-   VKVertexBinding->stride = 66;
+   VKVertexBinding->stride = mStride;
    VKVertexBinding->inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
    VkPipelineVertexInputStateCreateInfo* vertexInputState = new VkPipelineVertexInputStateCreateInfo{};
@@ -115,7 +115,15 @@ void GFXVulkanVertexDecl::updateActiveVertexAttrib(std::array<VkVertexInputAttri
    {
       if (attrs[i].format != VK_FORMAT_UNDEFINED)
       {
-         allAttrs.push_back(attrs[i]);
+         bool containsAttribute = false;
+         for (S32 j = 0; j < allAttrs.size(); j++)
+         {
+            containsAttribute = allAttrs[j].location == attrs[i].location ? true : containsAttribute;
+         }
+         if (!containsAttribute)
+         {
+            allAttrs.push_back(attrs[i]);
+         }
       }
    }
    GFXVK->getVKPipelineInterface().mAtttributeDescriptions = allAttrs;
@@ -154,8 +162,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat2()
 void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
 {   
    U32 buffer = 0;
-   U32 vertexSize = 0;
-
+   mStride = 0;
    for ( U32 i=0; i < mFormat->getElementCount(); i++ )
    {
       const GFXVertexElement &element = mFormat->getElement( i );
@@ -163,9 +170,10 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
       if(element.getStreamIndex() != stream)
          continue;
 
-      AssertFatal(!mFormat->hasBlendIndices() || !element.isSemantic(GFXSemantic::TEXCOORD) || (mFormat->hasBlendIndices() && element.isSemantic(GFXSemantic::TEXCOORD) && element.getSemanticIndex() < 2), "skinning with more than 2 used texcoords!");
+      AssertFatal(!mFormat->hasBlendIndices() || !element.isSemantic(GFXSemantic::TEXCOORD) || (mFormat->hasBlendIndices() && element.isSemantic(GFXSemantic::TEXCOORD) && element.getSemanticIndex() < 2), 
+         "GFXVulkanVertexDecl::_initVerticesFormat - Using blending with more than 2 used texcoords!");
 
-      vertexSize += element.getSizeInBytes();
+      mStride += element.getSizeInBytes();
    }
 
    // Loop thru the vertex format elements adding the array state...
@@ -186,7 +194,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.elementCount = element.getSizeInBytes() / 4;
          vkElement.normalized = false;
          vkElement.format = VK_FORMAT_R32G32B32A32_SFLOAT;
-         vkElement.stride = vertexSize;
+         vkElement.stride = mStride;
          vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
@@ -197,7 +205,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.elementCount = 3;
          vkElement.normalized = false;
          vkElement.format = VK_FORMAT_R32G32B32_SFLOAT;
-         vkElement.stride = vertexSize;
+         vkElement.stride = mStride;
          vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
@@ -208,7 +216,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.elementCount = 3;
          vkElement.normalized = false;
          vkElement.format = VK_FORMAT_R32G32B32_SFLOAT;
-         vkElement.stride = vertexSize;
+         vkElement.stride = mStride;
          vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
@@ -219,7 +227,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.elementCount = element.getSizeInBytes()/4;
          vkElement.normalized = false;
          vkElement.format = VK_FORMAT_R32_SFLOAT;
-         vkElement.stride = vertexSize;
+         vkElement.stride = mStride;
          vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
@@ -230,7 +238,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.elementCount = 3;
          vkElement.normalized = false;
          vkElement.format = VK_FORMAT_R32G32B32_SFLOAT; //GL_FLOAT
-         vkElement.stride = vertexSize;
+         vkElement.stride = mStride;
          vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
@@ -241,7 +249,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.elementCount = element.getSizeInBytes();
          vkElement.normalized = true;
          vkElement.format = VK_FORMAT_R32G32B32A32_SFLOAT; //GL_FLOAT
-         vkElement.stride = vertexSize;
+         vkElement.stride = mStride;
          vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
@@ -252,7 +260,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.elementCount = 4;
          vkElement.normalized = false;
          vkElement.format = VK_FORMAT_R32G32B32A32_SFLOAT; //GL_FLOAT
-         vkElement.stride = vertexSize;
+         vkElement.stride = mStride;
          vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
@@ -263,7 +271,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
          vkElement.elementCount = 4;
          vkElement.normalized = false;
          vkElement.format = VK_FORMAT_R32G32B32A32_UINT; //GL_UNSIGNED_BYTE;
-         vkElement.stride = vertexSize;
+         vkElement.stride = mStride;
          vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
@@ -277,7 +285,7 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
             
          vkElement.normalized = false;
          vkElement.format = VK_FORMAT_R32G32B32A32_SFLOAT; //GL_FLOAT
-         vkElement.stride = vertexSize;
+         vkElement.stride = mStride;
          vkElement.pointerFirst = buffer;
 
          buffer += element.getSizeInBytes();
@@ -289,6 +297,6 @@ void GFXVulkanVertexDecl::_initVerticesFormat(U32 stream)
       mVertexAttribActiveMask |= BIT(vkElement.attrIndex);
    }
 
-   mVertexSize[stream] = vertexSize;
-   AssertFatal(vertexSize == buffer, "");
+   mVertexSize[stream] = mStride;
+   AssertFatal(mStride == buffer, "");
 }

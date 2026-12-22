@@ -1206,7 +1206,7 @@ void GFXD3D11Device::drawIndexedPrimitive( GFXPrimitiveType primType,
    if (mCurrentShaderConstBuffer)
       setShaderConstBufferInternal(mCurrentShaderConstBuffer);
 
-   AssertFatal( mCurrentPB != NULL, "Trying to call drawIndexedPrimitive with no current index buffer, call setIndexBuffer()" );
+   AssertFatal( mCurrentPB != NULL, "Trying to call drawIndexedPrimitive with no current index buffer, call _setPrimitiveBuffer()" );
 
    if ( mVolatileVB )
       startVertex += mVolatileVB->mVolatileStart;

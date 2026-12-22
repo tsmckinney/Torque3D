@@ -165,6 +165,8 @@ public:
    /// If colors is NULL the default colors are RED, GREEEN, BLUE ( x, y, z ).
    void drawTransform( const GFXStateBlockDesc &desc, const MatrixF &mat, const Point3F *scale = NULL, const ColorI colors[3] = NULL );
 
+   bool managesShader(const GFXShader* shader);
+
 protected:
 
    void _setupStateBlocks();
