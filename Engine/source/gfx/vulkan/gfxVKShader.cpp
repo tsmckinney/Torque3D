@@ -130,7 +130,7 @@ GFXVulkanShaderConstBuffer::GFXVulkanShaderConstBuffer(GFXVulkanShader* shader)
    {
       ConstantBuffer buffer;
       if (mBufferMap.tryGetValue(i, buffer)) {
-         mShader.getPointer()->mUniformStorageBuffer[i].buffer = mBufferMap[i].bufHandle.buffer;
+         mShader.getPointer()->mUniformStorageBuffer[i].buffer = buffer.bufHandle.buffer;
          mShader.getPointer()->mUniformStorageBuffer[i].offset = 0;
          mShader.getPointer()->mUniformStorageBuffer[i].range = GFXVK->getVKPipelineInterface().mActiveVertexInputState->pVertexBindingDescriptions->stride;
       }
@@ -466,7 +466,7 @@ void GFXVulkanShaderConstBuffer::activate(GFXVulkanShaderConstBuffer* prevShader
 
       if (thisBuff.data && thisBuff.isDirty)
       {
-         VkDeviceSize uboSize{ thisBuff.size };
+         VkDeviceSize uboSize{ thisBuff.size * sizeof(U16) };
          VkBufferCreateInfo uboCI{};
          uboCI.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
          uboCI.size = uboSize;
@@ -510,6 +510,17 @@ void GFXVulkanShaderConstBuffer::activate(GFXVulkanShaderConstBuffer* prevShader
   
    mBufferMap = lastBufferMap;
    mWasLost = false;
+   for (U32 i = 0; i < mShader.getPointer()->mUniformStorageInfo.descriptorCount; i++)
+   {
+      ConstantBuffer buffer;
+      if (mBufferMap.tryGetValue(i, buffer)) {
+         VkDescriptorBufferInfo buffInfo{};
+         buffInfo.buffer = buffer.bufHandle.buffer;
+         buffInfo.offset = 0;
+         buffInfo.range = GFXVK->getVKPipelineInterface().mActiveVertexInputState->pVertexBindingDescriptions->stride;
+         mShader.getPointer()->mUniformStorageBuffer.insert(i, buffInfo);
+      }
+   }
 }
 
 void GFXVulkanShaderConstBuffer::addBuffer(const GFXShaderConstDesc desc)
@@ -599,6 +610,18 @@ void GFXVulkanShaderConstBuffer::onShaderReload(GFXVulkanShader* shader)
       this->addBuffer(i->value);
    }
 
+   for (U32 i = 0; i < mShader.getPointer()->mUniformStorageInfo.descriptorCount; i++)
+   {
+      ConstantBuffer buffer;
+      if (mBufferMap.tryGetValue(i, buffer)) {
+         VkDescriptorBufferInfo buffInfo{};
+         buffInfo.buffer = buffer.bufHandle.buffer;
+         buffInfo.offset = 0;
+         buffInfo.range = GFXVK->getVKPipelineInterface().mActiveVertexInputState->pVertexBindingDescriptions->stride;
+         mShader.getPointer()->mUniformStorageBuffer.insert(i, buffInfo);
+      }
+   }
+
    mWasLost = true;
 }
 
@@ -653,7 +676,8 @@ void GFXVulkanShader::clearShaders()
    //glDeleteShader(mGeometryShader);
    if (!GFXVK->canCurrentlyRender())
    {
-      GFXVK->getVKPipelineInterface().destroyPipeline(mGraphicsPipeline, mPipelineLayout);
+      vkDestroyPipeline(GFXVK->getVKLogicalDevice(), mGraphicsPipeline, nullptr);
+      vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), mPipelineLayout, nullptr);
    }
    vkDestroyShaderModule(GFXVK->getVKLogicalDevice(), mVKVertexShader, nullptr);
    vkDestroyShaderModule(GFXVK->getVKLogicalDevice(), mVKPixelShader, nullptr);
@@ -982,14 +1006,14 @@ bool GFXVulkanShader::_init()
          CHECK_AARG(Torque::VK_VertexAttrib_TexCoord9, vTexCoord9, Point2F);
       }
       VkPipelineVertexInputStateCreateInfo* pipelineState = GFXVK->getVKPipelineInterface().mActiveVertexInputState;
-      Vector<U32> vAttribLocations;
+      std::vector<U32> vAttribLocations;
       for (S32 i = 0; i < pipelineState->vertexAttributeDescriptionCount; i++)
       {
-         vAttribLocations.push_back_unique(pipelineState->pVertexAttributeDescriptions[i].location);
+         vAttribLocations.push_back(pipelineState->pVertexAttributeDescriptions[i].location);
       }
       for (auto attribLocation : attribLocations)
       {
-         AssertFatal(vAttribLocations.find_next(attribLocation) != *vAttribLocations.end(), "GFXVulkanShader::_init - Vertex input state does not correspond with the attributes provided!");
+         AssertFatal(std::find(vAttribLocations.begin(), vAttribLocations.end(), attribLocation) != vAttribLocations.end(), "GFXVulkanShader::_init - Vertex input state does not correspond with the attributes provided!");
       }
    }
 
@@ -1060,6 +1084,15 @@ bool GFXVulkanShader::_init()
 
    AssertFatal(GFXVK->getVKPipelineInterface().canGeneratePipeline(), "GFXVulkanShader::init - Missing required features for generating a graphics pipeline to use!");
 
+   for (U32 i = 0; i < mDevice->mShaders.size(); i++) {
+      if (mDevice->mShaders[i]->getPixelShaderFile() == getPixelShaderFile())
+      {
+         vkDestroyPipeline(GFXVK->getVKLogicalDevice(), dynamic_cast<GFXVulkanShader*>(mDevice->mShaders[i])->mGraphicsPipeline, nullptr);
+         vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), dynamic_cast<GFXVulkanShader*>(mDevice->mShaders[i])->mPipelineLayout, nullptr);
+         mDevice->mShaders[i]->destroySelf();
+      }
+   }
+
    GFXVK->getVKPipelineInterface().generatePipeline(mGraphicsPipeline, mPipelineLayout);
 
    // Bind our new pipeline.
@@ -1069,6 +1102,7 @@ bool GFXVulkanShader::_init()
    }
    else 
    {
+      mDevice->mShaders.push_back(this);
       mDevice->mCurrentShader = this;
    }
 
@@ -1648,11 +1682,17 @@ GFXShaderConstBufferRef GFXVulkanShader::allocConstBuffer()
 
 void GFXVulkanShader::useProgram()
 {
-   if (!mUniformStorage.empty())
+   if (GFXVK->canCurrentlyRender())
    {
-      vkCmdBindDescriptorSets(GFXVK->getVKActiveCommandBuffer(), VK_PIPELINE_BIND_POINT_GRAPHICS, mPipelineLayout, 0, 1, mUniformStorage.data(), 0, nullptr);
+      vkCmdBindPipeline(GFXVK->getVKActiveCommandBuffer(), VK_PIPELINE_BIND_POINT_GRAPHICS, mGraphicsPipeline);
+      if (!mUniformStorage.empty())
+      {
+         vkCmdBindDescriptorSets(GFXVK->getVKActiveCommandBuffer(), VK_PIPELINE_BIND_POINT_GRAPHICS, mPipelineLayout, 0, 1, mUniformStorage.data(), 0, nullptr);
+      }
    }
-   vkCmdBindPipeline(GFXVK->getVKActiveCommandBuffer(), VK_PIPELINE_BIND_POINT_GRAPHICS, mGraphicsPipeline);
+   else {
+      Con::printf("Can't currently render: not binding pipeline!");
+   }
 }
 
 void GFXVulkanShader::zombify()

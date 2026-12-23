@@ -158,6 +158,8 @@ GFXVulkanDevice::GFXVulkanDevice(U32 adapterIndex) :
    mPipelineCache = VK_NULL_HANDLE;
    mCMDPool = VK_NULL_HANDLE;
    mDeviceBufferMap.clear();
+   mShaders.clear();
+   mStateBlocks.clear();
 
    mValidationLayers.push_back("VK_LAYER_KHRONOS_validation");
    if (mEnableValidationLayers)
@@ -177,24 +179,13 @@ GFXVulkanDevice::~GFXVulkanDevice()
    GFXDevice::getDeviceEventSignal().remove(this, &GFXVulkanDevice::_handleGFXEvent);
    vkDeviceWaitIdle(mVKDevice);
 
-   for (U32 i = 0; i < GS_COUNT; i++)
+   while (!mShaders.empty())
    {
-      S32 shaderIndex = -1;
-      for (U32 j = 0; j < mShaders.size(); j++)
+      if (mShaders[0]->getPixVersion() > 0.0)
       {
-         if (mShaders[j] == mGenericShader[i].getPointer())
-         {
-            shaderIndex = j;
-         }
+         dynamic_cast<GFXVulkanShader*>(mShaders[0])->zombify();
       }
-      if (shaderIndex != -1)
-      {
-         mShaders.erase(std::next(mShaders.begin(), shaderIndex));
-      }
-      if (mGenericShader[i].getPointer() != nullptr)
-      {
-         mGenericShader[i]->zombify();
-      }
+      mShaders.erase(mShaders.begin());
    }
 
    // Free device buffers
@@ -290,10 +281,18 @@ GFXVulkanBuffer GFXVulkanDevice::getDeviceBuffer(const GFXShaderConstDesc desc)
 
 void GFXVulkanDevice::enterDebugEvent(ColorI color, const char* name)
 {
-   
+   VkDebugUtilsLabelEXT labelInfo{};
+   labelInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
+   labelInfo.color[0] = color.red;
+   labelInfo.color[1] = color.green;
+   labelInfo.color[2] = color.blue;
+   labelInfo.color[3] = color.alpha;
+   labelInfo.pLabelName = name;
+   vkCmdBeginDebugUtilsLabelEXT(GFXVK->getVKActiveCommandBuffer(), &labelInfo);
 }
 void GFXVulkanDevice::leaveDebugEvent()
 {
+   vkCmdEndDebugUtilsLabelEXT(GFXVK->getVKActiveCommandBuffer());
 }
 
 GFXVertexBuffer *GFXVulkanDevice::allocVertexBuffer( U32 numVerts, 
@@ -438,6 +437,33 @@ GFXVertexDecl* GFXVulkanDevice::allocVertexDecl(const GFXVertexFormat* vertexFor
 void GFXVulkanDevice::setVertexDecl(const GFXVertexDecl* decl)
 {
    static_cast<const GFXVulkanVertexDecl*>(decl)->prepareVertexFormat();
+}
+
+void GFXVulkanDevice::setVertexStream(U32 stream, GFXVertexBuffer* buffer)
+{
+   GFXVulkanVertexBuffer* vkBuffer = static_cast<GFXVulkanVertexBuffer*>(buffer);
+
+   if (stream == 0)
+   {
+      if (vkBuffer && vkBuffer->mVolatileStart > 0)
+         mCurrentVolatileVB = vkBuffer;
+      else
+         mCurrentVolatileVB = VK_NULL_HANDLE;
+   }
+
+   if (canCurrentlyRender())
+   {
+      VkDeviceSize offset[] = { vkBuffer && stream != 0 ? vkBuffer->mVolatileStart * vkBuffer->mVertexSize : 0 };
+      GFXVulkanBuffer* buffery = vkBuffer ? &vkBuffer->mVKVolatileBuffer : new GFXVulkanBuffer();
+      if (buffery->buffer != VK_NULL_HANDLE)
+      {
+         vkCmdBindVertexBuffers(GFXVK->getVKActiveCommandBuffer(), 0, 1, &buffery->buffer, offset);
+      }
+   }
+}
+
+void GFXVulkanDevice::setVertexStreamFrequency(U32 stream, U32 frequency)
+{
 }
 
 GFXCubemap* GFXVulkanDevice::createCubemap()
@@ -645,20 +671,16 @@ void GFXVulkanDevice::setShader(GFXShader* shader, bool force)
          GFXDrawUtil* drawUtil = GFX->getDrawUtil();
          isManaged = drawUtil->managesShader(shader);
       }
-      if (shaderIndex == -1 && !isManaged)
+      if (shaderIndex == -1)
       {
-         vkShader->useProgram();
          mShaders.push_back(vkShader);
          mCurrentShader = mShaders[mShaders.size()-1];
       }
-      else {
-         vkShader->useProgram();
+      else
          mCurrentShader = mShaders[shaderIndex];
-      }
    }
-   else {
+   else 
       setupGenericShaders();
-   }
 }
 void GFXVulkanDevice::setShaderConstBufferInternal(GFXShaderConstBuffer* buffer)
 {
@@ -915,7 +937,21 @@ void GFXVulkanDevice::init( const GFXVideoMode &mode, PlatformWindow *window )
 
 GFXStateBlockRef GFXVulkanDevice::createStateBlockInternal(const GFXStateBlockDesc& desc)
 {
-   return new GFXVulkanStateBlock(desc);
+   GFXVulkanStateBlock* stateBlock = new GFXVulkanStateBlock(desc);
+   mStateBlocks.push_back_unique(stateBlock);
+   return GFXStateBlockRef(stateBlock);
+}
+
+void GFXVulkanDevice::setStateBlockInternal(GFXStateBlock* block, bool force)
+{
+   AssertFatal(static_cast<GFXVulkanStateBlock*>(block), "GFXVulkanDevice::setStateBlockInternal - Incorrect stateblock type for this device!");
+   GFXVulkanStateBlock* oldState = static_cast<GFXVulkanStateBlock*>(block);
+   if (force)
+   {
+      oldState->zombify();
+   }
+   mCurrentStateBlock = static_cast<GFXVulkanStateBlock*>(block);
+   mCurrentStateBlock->activate(oldState);
 }
 
 void GFXVulkanDevice::setTextureInternal(U32 textureUnit, const GFXTextureObject* texture)
@@ -1041,7 +1077,7 @@ bool GFXVulkanDevice::_handleGFXEvent(GFXDevice::GFXDeviceEventType event)
       break;
 
    case GFXDevice::deDestroy:
-      while (!mShaders.empty())
+      for(U32 i = 0; i < mShaders.size(); i++)
       {
          bool isGeneric;
          for (U32 i = 0; i < GS_COUNT; i++)
@@ -1052,13 +1088,20 @@ bool GFXVulkanDevice::_handleGFXEvent(GFXDevice::GFXDeviceEventType event)
          if (mDrawer)
          {
             GFXDrawUtil* drawUtil = GFX->getDrawUtil();
-            isManaged = drawUtil->managesShader(mShaders[0]);
+            isManaged = drawUtil->managesShader(mShaders[i]);
          }
          if (!isGeneric && !isManaged)
          {
-            dynamic_cast<GFXVulkanShader*>(mShaders[0])->zombify();
+            vkDestroyPipeline(GFXVK->getVKLogicalDevice(), dynamic_cast<GFXVulkanShader*>(mShaders[i])->getGraphicsPipeline(), nullptr);
+            vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), dynamic_cast<GFXVulkanShader*>(mShaders[i])->getPipelineLayout(), nullptr);
+            dynamic_cast<GFXVulkanShader*>(mShaders[i])->zombify();
+            mShaders.erase(std::next(mShaders.begin(), i));
          }
-         mShaders.erase(mShaders.begin());
+      }
+      while (!mStateBlocks.empty())
+      {
+         dynamic_cast<GFXVulkanStateBlock*>(mStateBlocks[0])->zombify();
+         mStateBlocks.erase(mStateBlocks.begin());
       }
       break;
 
@@ -1136,8 +1179,12 @@ U32 GFXVulkanDevice::primCountToIndexCount(GFXPrimitiveType primType, U32 primit
 void GFXVulkanDevice::drawPrimitive(GFXPrimitiveType primType, U32 vertexStart, U32 primitiveCount)
 {
    preDrawPrimitive();
-   mPipelineInterface.mInputAssemblyState->topology = GFXVulkanPrimType[primType];
-   mPipelineInterface.generatePipeline(dynamic_cast<GFXVulkanShader*>(mCurrentShader)->getGraphicsPipeline(), dynamic_cast<GFXVulkanShader*>(mCurrentShader)->getPipelineLayout());
+   if (mPipelineInterface.mInputAssemblyState->topology != GFXVulkanPrimType[primType])
+   {
+      mPipelineInterface.mInputAssemblyState->topology = GFXVulkanPrimType[primType];
+      vkDestroyPipeline(GFXVK->getVKLogicalDevice(), dynamic_cast<GFXVulkanShader*>(mCurrentShader)->getGraphicsPipeline(), nullptr);
+      mPipelineInterface.generatePipeline(dynamic_cast<GFXVulkanShader*>(mCurrentShader)->getGraphicsPipeline(), dynamic_cast<GFXVulkanShader*>(mCurrentShader)->getPipelineLayout());
+   }
    dynamic_cast<GFXVulkanShader*>(mCurrentShader)->useProgram();
 
    if (mVolatileVBList[0])
@@ -1158,6 +1205,14 @@ void GFXVulkanDevice::drawIndexedPrimitive(GFXPrimitiveType primType, U32 startV
    preDrawPrimitive();
 
    AssertFatal(mCurrentPB != NULL, "Trying to call drawIndexedPrimitive with no current index buffer, call _setPrimitiveBuffer()");
+
+   if (mPipelineInterface.mInputAssemblyState->topology != GFXVulkanPrimType[primType])
+   {
+      mPipelineInterface.mInputAssemblyState->topology = GFXVulkanPrimType[primType];
+      mCurrentShader->zombify();
+      mCurrentShader->resurrect();
+   }
+   dynamic_cast<GFXVulkanShader*>(mCurrentShader)->useProgram();
 
    if (mVolatileVBList[0])
       startVertex += mVolatileVBList[0]->mVolatileStart;

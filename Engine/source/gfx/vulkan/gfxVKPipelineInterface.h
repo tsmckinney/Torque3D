@@ -41,7 +41,6 @@ public:
 
    bool canGeneratePipeline();
    void generatePipeline(VkPipeline& mPipeline, VkPipelineLayout mPipelineLayout);
-   void destroyPipeline(VkPipeline& mPipeline, VkPipelineLayout& mPipelineLayout);
 
    Vector<VkDynamicState> mDynamicStates;
    VkPipelineDynamicStateCreateInfo* mDynamicState{};

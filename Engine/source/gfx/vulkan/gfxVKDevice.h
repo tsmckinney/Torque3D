@@ -96,7 +96,9 @@ protected:
    /// Called by GFXDevice to create a device specific stateblock
    GFXStateBlockRef createStateBlockInternal(const GFXStateBlockDesc& desc) override;
    /// Called by GFXDevice to actually set a stateblock.
-   void setStateBlockInternal(GFXStateBlock* block, bool force) override { };
+   void setStateBlockInternal(GFXStateBlock* block, bool force) override;
+   Vector<GFXVulkanStateBlock*> mStateBlocks;
+   GFXVulkanStateBlock* mCurrentStateBlock;
    /// @}
 
    void setTextureInternal(U32 textureUnit, const GFXTextureObject*texture) override;
@@ -121,8 +123,8 @@ protected:
 
    GFXVertexDecl* allocVertexDecl(const GFXVertexFormat* vertexFormat) override;
    void setVertexDecl(const GFXVertexDecl* decl) override;
-   void setVertexStream( U32 stream, GFXVertexBuffer *buffer ) override { }
-   void setVertexStreamFrequency( U32 stream, U32 frequency ) override { }
+   void setVertexStream(U32 stream, GFXVertexBuffer* buffer) override;
+   void setVertexStreamFrequency(U32 stream, U32 frequency) override;
 
    VkInstance mInstance;
    VkDevice mVKDevice;
@@ -233,6 +235,7 @@ public:
    GFXVulkanVertexBuffer* createVBPool(const GFXVertexFormat* vertexFormat, U32 vertSize);
    typedef StrongRefPtr<GFXVulkanVertexBuffer> RPGDVB;
    Vector<RPGDVB> mVolatileVBList;
+   GFXVulkanVertexBuffer* mCurrentVolatileVB;
 
    StrongRefPtr<GFXVulkanPrimitiveBuffer> mDynamicPB;
    GFXVulkanPrimitiveBuffer* mCurrentPB;

@@ -1900,21 +1900,21 @@ bool GFXDrawUtil::managesShader(const GFXShader* shader)
       ShaderData* rrShaderData;
       bool objectFound = Sim::findObject("RoundedRectangleGUI", rrShaderData);
       mRoundRectangleShader = objectFound ? rrShaderData->getShader() : NULL;
-      rrResult = objectFound ? shader == mRoundRectangleShader : false;
+      rrResult = objectFound ? shader->getVertexShaderFile() == mRoundRectangleShader->getVertexShaderFile() && shader->getPixelShaderFile() == mRoundRectangleShader->getPixelShaderFile() : false;
    }
    result = result == false ? rrResult : result || rrResult;
    if (mCircleShader == nullptr) {
       ShaderData* cShaderData;
       bool objectFound = Sim::findObject("CircularGUI", cShaderData);
       mCircleShader = objectFound ? cShaderData->getShader() : NULL;
-      cResult = objectFound ? shader == mCircleShader : false;
+      cResult = objectFound ? shader->getVertexShaderFile() == mCircleShader->getVertexShaderFile() && shader->getPixelShaderFile() == mCircleShader->getPixelShaderFile() : false;
    }
    result = result == false ? cResult : result || cResult;
    if (mThickLineShader == nullptr) {
       ShaderData* tlShaderData;
       bool objectFound = Sim::findObject("ThickLineGUI", tlShaderData);
       mThickLineShader = objectFound ? tlShaderData->getShader() : NULL;
-      tlResult = objectFound ? shader == mThickLineShader : false;
+      tlResult = objectFound ? shader->getVertexShaderFile() == mThickLineShader->getVertexShaderFile() && shader->getPixelShaderFile() == mThickLineShader->getPixelShaderFile() : false;
    }
    result = result == false ? tlResult : result || tlResult;
    return result;

@@ -251,11 +251,6 @@ bool GFXVulkanDevice::beginSceneInternal()
    renderingInfo.pDepthAttachment = &depthAttachment;
    vkCmdBeginRendering(getVKActiveCommandBuffer(), &renderingInfo);
 
-   if (mCurrentShader)
-   {
-      dynamic_cast<GFXVulkanShader*>(mCurrentShader)->useProgram();
-   }
-
    return true;
 }
 

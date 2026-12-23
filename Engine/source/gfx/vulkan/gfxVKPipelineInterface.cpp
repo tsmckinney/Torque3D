@@ -46,7 +46,6 @@ bool GFXVulkanPipelineInterface::canGeneratePipeline()
 
 void GFXVulkanPipelineInterface::generatePipeline(VkPipeline& mPipeline, VkPipelineLayout mPipelineLayout)
 {
-   VkPipelineDepthStencilStateCreateInfo* depthStencilState = mDepthStencilState == nullptr ? nullptr : mDepthStencilState;
    VkGraphicsPipelineCreateInfo pipelineCI{};
    pipelineCI.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
    pipelineCI.pNext = &mRenderingInfo;
@@ -57,7 +56,7 @@ void GFXVulkanPipelineInterface::generatePipeline(VkPipeline& mPipeline, VkPipel
    pipelineCI.pViewportState = mViewportState;
    pipelineCI.pRasterizationState = mRasterizer;
    pipelineCI.pMultisampleState = mMultisampleState;
-   pipelineCI.pDepthStencilState = depthStencilState;
+   pipelineCI.pDepthStencilState = mDepthStencilState;
    pipelineCI.pColorBlendState = mColorBlendState;
    pipelineCI.pDynamicState = mDynamicState;
    pipelineCI.layout = mPipelineLayout;
@@ -73,10 +72,4 @@ void GFXVulkanPipelineInterface::generatePipeline(VkPipeline& mPipeline, VkPipel
    // FIXME/TODO: All issues above. Heavy refactoring only "preferred" when necessary.
    AssertFatal(vkCreateGraphicsPipelines(GFXVK->getVKLogicalDevice(), VK_NULL_HANDLE, 1, &pipelineCI, NULL, &mPipeline) == VK_SUCCESS,
       "GFXVulkanPipelineInterface::generatePipeline - Failed to generate a pipeline!");
-}
-
-void GFXVulkanPipelineInterface::destroyPipeline(VkPipeline& mPipeline, VkPipelineLayout& mPipelineLayout)
-{
-   vkDestroyPipeline(GFXVK->getVKLogicalDevice(), mPipeline, nullptr);
-   vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), mPipelineLayout, nullptr);
 }
