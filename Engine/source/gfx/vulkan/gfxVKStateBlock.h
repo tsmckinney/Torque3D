@@ -27,6 +27,10 @@
 #include "gfx/gfxStateBlock.h"
 #include <volk.h>
 
+#include "core/crc.h"
+#include "core/util/tVector.h"
+#include "core/util/tDictionary.h"
+
 namespace DictHash
 {
    U32 hash(const GFXSamplerStateDesc &data);
@@ -57,6 +61,7 @@ private:
    U32 mCachedHashValue;
 
    VkSampler mSamplerObjects[GFX_TEXTURE_STAGE_COUNT];
+   Map<GFXSamplerStateDesc, VkSampler> mSamplersMap;
 
    Vector<VkDynamicState> mDynamicStates;
    VkPipelineDynamicStateCreateInfo mDynamicState{};

@@ -107,8 +107,6 @@ GFXVulkanStateBlock::GFXVulkanStateBlock(const GFXStateBlockDesc& desc) :
    GFXVK->getVKPipelineInterface().mColorBlendState = &mColorBlendState;
    GFXVK->getVKPipelineInterface().mDepthStencilState = &mDepthStencilState;
 
-   static Map<GFXSamplerStateDesc, VkSampler> mSamplersMap;
-
    for (int i = 0; i < GFX_TEXTURE_STAGE_COUNT; ++i)
    {
       GFXSamplerStateDesc& ssd = mDesc.samplers[i];
@@ -165,13 +163,11 @@ GFXVulkanStateBlock::GFXVulkanStateBlock(const GFXStateBlockDesc& desc) :
 
 GFXVulkanStateBlock::~GFXVulkanStateBlock()
 {
-   static Map<GFXSamplerStateDesc, VkSampler> mSamplersMap;
-
    for (int i = 0; i < GFX_TEXTURE_STAGE_COUNT; ++i)
    {
       GFXSamplerStateDesc& ssd = mDesc.samplers[i];
       Map<GFXSamplerStateDesc, VkSampler>::Iterator itr = mSamplersMap.find(ssd);
-      if (itr == mSamplersMap.end() && GFX)
+      if (itr != mSamplersMap.end() && GFX != nullptr && mSamplerObjects[i])
       {
          vkDestroySampler(GFXVK->getVKLogicalDevice(), mSamplerObjects[i], nullptr);
       }
@@ -343,13 +339,11 @@ const GFXStateBlockDesc& GFXVulkanStateBlock::getDesc() const
 
 void GFXVulkanStateBlock::zombify()
 {
-   static Map<GFXSamplerStateDesc, VkSampler> mSamplersMap;
-
    for (int i = 0; i < GFX_TEXTURE_STAGE_COUNT; ++i)
    {
       GFXSamplerStateDesc& ssd = mDesc.samplers[i];
       Map<GFXSamplerStateDesc, VkSampler>::Iterator itr = mSamplersMap.find(ssd);
-      if (itr == mSamplersMap.end() && GFXVK->getVKLogicalDevice() != nullptr)
+      if (itr != mSamplersMap.end() && GFX != nullptr && mSamplerObjects[i])
       {
          vkDestroySampler(GFXVK->getVKLogicalDevice(), mSamplerObjects[i], nullptr);
       }

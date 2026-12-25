@@ -490,15 +490,12 @@ void GFXVulkanShaderConstBuffer::activate(GFXVulkanShaderConstBuffer* prevShader
          const char* name = pair.value.bufHandle.allocInfo.pName;
          if (dStrstr(pair.value.bufHandle.allocInfo.pName, "Device buffer") != NULL)
          {
-            for (GFXVulkanDevice::DeviceBufferMap::Iterator i = GFXVK->mDeviceBufferMap.begin(); i != GFXVK->mDeviceBufferMap.end();)
+            for (GFXVulkanDevice::DeviceBufferMap::Iterator j = GFXVK->mDeviceBufferMap.begin(); j != GFXVK->mDeviceBufferMap.end();)
             {
-               if (i->value.allocInfo.pName == name) {
-                  GFXVK->mDeviceBufferMap.erase(i);
-                  i++;
+               if (j->value.allocInfo.pName == name) {
+                  GFXVK->mDeviceBufferMap.erase(j);
                }
-               else {
-                  i++;
-               }
+               j++;
             }
          }
          //Con::printf("Destroyed shader buffer: %s", pair.value.bufHandle.allocInfo.pName);
@@ -510,15 +507,15 @@ void GFXVulkanShaderConstBuffer::activate(GFXVulkanShaderConstBuffer* prevShader
   
    mBufferMap = lastBufferMap;
    mWasLost = false;
-   for (U32 i = 0; i < mShader.getPointer()->mUniformStorageInfo.descriptorCount; i++)
+   for (U32 k = 0; k < mShader.getPointer()->mUniformStorageInfo.descriptorCount; k++)
    {
       ConstantBuffer buffer;
-      if (mBufferMap.tryGetValue(i, buffer)) {
+      if (mBufferMap.tryGetValue(k, buffer)) {
          VkDescriptorBufferInfo buffInfo{};
          buffInfo.buffer = buffer.bufHandle.buffer;
          buffInfo.offset = 0;
          buffInfo.range = GFXVK->getVKPipelineInterface().mActiveVertexInputState->pVertexBindingDescriptions->stride;
-         mShader.getPointer()->mUniformStorageBuffer.insert(i, buffInfo);
+         mShader.getPointer()->mUniformStorageBuffer.insert(k, buffInfo);
       }
    }
 }

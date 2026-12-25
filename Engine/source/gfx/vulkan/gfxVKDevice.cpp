@@ -1077,12 +1077,12 @@ bool GFXVulkanDevice::_handleGFXEvent(GFXDevice::GFXDeviceEventType event)
       break;
 
    case GFXDevice::deDestroy:
-      for(U32 i = 0; i < mShaders.size(); i++)
+      for(U32 i = 0; i < mShaders.size();)
       {
          bool isGeneric;
-         for (U32 i = 0; i < GS_COUNT; i++)
+         for (U32 j = 0; j < GS_COUNT; j++)
          {
-            isGeneric = std::find(mShaders.begin(), mShaders.end(), mGenericShader[i]) != mShaders.end();
+            isGeneric = std::find(mShaders.begin(), mShaders.end(), mGenericShader[j]) != mShaders.end();
          }
          bool isManaged = false;
          if (mDrawer)
@@ -1092,10 +1092,17 @@ bool GFXVulkanDevice::_handleGFXEvent(GFXDevice::GFXDeviceEventType event)
          }
          if (!isGeneric && !isManaged)
          {
-            vkDestroyPipeline(GFXVK->getVKLogicalDevice(), dynamic_cast<GFXVulkanShader*>(mShaders[i])->getGraphicsPipeline(), nullptr);
-            vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), dynamic_cast<GFXVulkanShader*>(mShaders[i])->getPipelineLayout(), nullptr);
-            dynamic_cast<GFXVulkanShader*>(mShaders[i])->zombify();
+            if (static_cast<GFXVulkanShader*>(mShaders[i])->getGraphicsPipeline() != nullptr && mShaders[i]->getPixVersion() >= 0.0)
+            {
+               vkDestroyPipeline(GFXVK->getVKLogicalDevice(), static_cast<GFXVulkanShader*>(mShaders[i])->getGraphicsPipeline(), nullptr);
+               vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), static_cast<GFXVulkanShader*>(mShaders[i])->getPipelineLayout(), nullptr);
+               mShaders[i]->zombify();
+            }
             mShaders.erase(std::next(mShaders.begin(), i));
+         }
+         else
+         {
+            i++;
          }
       }
       while (!mStateBlocks.empty())
