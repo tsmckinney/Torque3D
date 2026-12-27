@@ -33,6 +33,8 @@ namespace DictHash
    }
 }
 
+static Map<GFXSamplerStateDesc, VkSampler> mSamplersMap;
+
 GFXVulkanStateBlock::GFXVulkanStateBlock(const GFXStateBlockDesc& desc) :
    mDesc(desc),
    mCachedHashValue(desc.getHashValue())

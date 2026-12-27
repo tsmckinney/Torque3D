@@ -192,7 +192,7 @@ GFXVulkanDevice::~GFXVulkanDevice()
    DeviceBufferMap::Iterator bufferIter = mDeviceBufferMap.begin();
    while (!mDeviceBufferMap.isEmpty())
    {
-      if (bufferIter->value.buffer != VK_NULL_HANDLE && bufferIter->key != nullptr)
+      if (bufferIter->value.buffer != VK_NULL_HANDLE && bufferIter->key != NULL)
       {
          //Con::printf("<Insert destruction of unform buffer %x here>", *bufferIter);
          vmaDestroyBuffer(getVKAllocator(), bufferIter->value.buffer, bufferIter->value.allocation);
