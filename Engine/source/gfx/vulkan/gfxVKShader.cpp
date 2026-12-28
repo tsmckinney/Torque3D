@@ -483,6 +483,7 @@ void GFXVulkanShaderConstBuffer::activate(GFXVulkanShaderConstBuffer* prevShader
          vmaGetAllocationInfo(GFXVK->getVKAllocator(), thisBuff.bufHandle.allocation, &thisBuff.bufHandle.allocInfo);
          //Con::printf("Created shader buffer: %s", thisBuff.bufHandle.allocInfo.pName);
       }
+      i->value = thisBuff;
    }
    for (auto& pair : mBufferMap) {
       if (pair.value.bufHandle.buffer != nullptr && (dStrstr(pair.value.bufHandle.allocInfo.pName, "Device buffer") != NULL || dStrstr(pair.value.bufHandle.allocInfo.pName, "Shader constant buffer") != NULL))

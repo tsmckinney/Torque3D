@@ -192,7 +192,7 @@ GFXVulkanDevice::~GFXVulkanDevice()
    DeviceBufferMap::Iterator bufferIter = mDeviceBufferMap.begin();
    while (!mDeviceBufferMap.isEmpty())
    {
-      if (bufferIter->value.buffer != VK_NULL_HANDLE && bufferIter->key != NULL)
+      if (bufferIter->value.buffer != VK_NULL_HANDLE && bufferIter->key != String::EmptyString)
       {
          //Con::printf("<Insert destruction of unform buffer %x here>", *bufferIter);
          vmaDestroyBuffer(getVKAllocator(), bufferIter->value.buffer, bufferIter->value.allocation);
@@ -1079,7 +1079,7 @@ bool GFXVulkanDevice::_handleGFXEvent(GFXDevice::GFXDeviceEventType event)
    case GFXDevice::deDestroy:
       for(U32 i = 0; i < mShaders.size();)
       {
-         bool isGeneric;
+         bool isGeneric = false;
          for (U32 j = 0; j < GS_COUNT; j++)
          {
             isGeneric = std::find(mShaders.begin(), mShaders.end(), mGenericShader[j]) != mShaders.end();
@@ -1092,7 +1092,7 @@ bool GFXVulkanDevice::_handleGFXEvent(GFXDevice::GFXDeviceEventType event)
          }
          if (!isGeneric && !isManaged)
          {
-            if (static_cast<GFXVulkanShader*>(mShaders[i])->getGraphicsPipeline() != nullptr && mShaders[i]->getPixVersion() >= 0.0)
+            if (static_cast<GFXVulkanShader*>(mShaders[i]) != nullptr && mShaders[i]->getPixVersion() >= 0.0)
             {
                vkDestroyPipeline(GFXVK->getVKLogicalDevice(), static_cast<GFXVulkanShader*>(mShaders[i])->getGraphicsPipeline(), nullptr);
                vkDestroyPipelineLayout(GFXVK->getVKLogicalDevice(), static_cast<GFXVulkanShader*>(mShaders[i])->getPipelineLayout(), nullptr);
