@@ -27,9 +27,9 @@
 
 //-----------------------------------------------------------------------------
 
+#include "gfx/gfxTextureHandle.h"
 #include "gfx/gfxTextureManager.h"
 #include "gfx/vulkan/gfxVKDevice.h"
-#include "gfx/vulkan/gfxVKEnumTranslate.h"
 
 class GFXVulkanTextureObject : public GFXTextureObject 
 {
