@@ -31,7 +31,7 @@
 #include "gfx/gfxTextureManager.h"
 
 #include "gfx/vulkan/gfxVKEnumTranslate.h"
-#include "core/util/safeRelease.h"
+#include "gfx/vulkan/gfxVKTextureObject.h"
 
 class GFXVulkanTextureManager : public GFXTextureManager
 {

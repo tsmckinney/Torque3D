@@ -24,7 +24,7 @@
 #include <vk_mem_alloc.h>
 
 #include "gfx/gfxDevice.h"
-#include "gfx/gfxTextureManager.h"
+#include "gfx/gfxTextureObject.h"
 
 GFXVulkanTextureObject::GFXVulkanTextureObject(GFXDevice * aDevice, GFXTextureProfile *profile, const U32 arraySize) :
    GFXTextureObject(aDevice, profile) 
@@ -33,6 +33,7 @@ GFXVulkanTextureObject::GFXVulkanTextureObject(GFXDevice * aDevice, GFXTexturePr
    mProfile = profile;
    mTextureSize.set( 0, 0, 0 );
    mArraySize = arraySize;
+   mRowPitch = 0;
 }
 
 GFXVulkanTextureObject::~GFXVulkanTextureObject() 
